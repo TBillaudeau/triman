@@ -47,7 +47,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
 
   return (
     <div className="min-h-dvh text-[#F8F4E8] flex flex-col">
-      <header className="sticky top-0 z-30 bg-[#071610]/92">
+      <header className="sticky top-0 z-30 bg-[#071610]/94 pt-safe px-safe backdrop-blur-md">
         <div className="mx-auto flex h-13 sm:h-14 max-w-5xl items-center justify-between gap-4 px-4 sm:px-6">
           <div className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
             <AppLogo size="md" />
@@ -59,10 +59,10 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-4 sm:px-6 sm:py-10 flex items-start sm:items-center justify-center">
+      <main className="mx-auto w-full max-w-5xl flex-1 pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] pt-4 pb-[max(1.5rem,env(safe-area-inset-bottom,0px))] sm:px-6 sm:py-10 flex items-start sm:items-center justify-center">
         <div className="w-full grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
           {/* Player Roster */}
-          <section className="rounded-3xl bg-[#0C2319] ring-1 ring-[#E6B84C]/18 p-5 sm:p-7 shadow-[0_18px_46px_rgba(0,0,0,0.48)] lg:col-span-7">
+          <section className="rounded-3xl casino-card ring-1 ring-[#E6B84C]/20 p-5 sm:p-7 lg:col-span-7">
             <div className="flex items-baseline justify-between gap-3">
               <div>
                 <h1 className="font-display text-2xl font-extrabold text-[#F8F4E8]">
@@ -104,7 +104,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
               {players.map((player, index) => (
                 <li
                   key={player.id}
-                  className="flex items-center gap-2 rounded-2xl bg-[#081912] px-3 py-1.5"
+                  className="flex items-center gap-2 rounded-2xl bg-[#071811]/90 px-3 py-1.5 ring-1 ring-white/[0.04]"
                 >
                   <span className="w-5 text-center font-mono text-xs text-[#E6B84C]/75 tabular-nums shrink-0">
                     {index + 1}
@@ -115,7 +115,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                     onChange={(e) => handleRenamePlayer(player.id, e.target.value)}
                     aria-label={`Joueur ${index + 1}`}
                     maxLength={22}
-                    className="min-h-[40px] flex-1 min-w-0 rounded-xl bg-transparent px-2 text-sm sm:text-base font-medium text-[#F8F4E8] focus:bg-[#102E21] focus:outline-none"
+                    className="min-h-[40px] flex-1 min-w-0 rounded-xl bg-transparent px-1.5 text-sm sm:text-base font-medium text-[#F8F4E8] focus:bg-[#102E21] focus:outline-none"
                   />
                   <div className="flex items-center gap-0.5 shrink-0">
                     <button
@@ -163,7 +163,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
           </section>
 
           {/* Compact Rules Reference Card */}
-          <aside className="rounded-3xl bg-[#0C2319] ring-1 ring-[#E6B84C]/18 p-5 sm:p-6 shadow-[0_14px_38px_rgba(0,0,0,0.42)] lg:col-span-5">
+          <aside className="rounded-3xl casino-card ring-1 ring-[#E6B84C]/20 p-5 sm:p-6 lg:col-span-5">
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-display text-base font-bold text-[#F8F4E8]">
                 Règles du Triman

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import {
   Check,
   Crown,
@@ -14,7 +14,22 @@ import {
   RollEffect,
   RollEvaluation,
 } from '../game/trimanEngine';
-import { DiceTray3D } from './DiceTray3D';
+import type { ImpactTone } from './DiceTray3D';
+
+const loadDiceTray = () => import('./DiceTray3D');
+const DiceTray3D = lazy(loadDiceTray);
+
+export const preloadDiceTray = () => {
+  void loadDiceTray();
+};
+
+const DiceTrayFallback: React.FC<{ compact?: boolean }> = ({ compact = false }) => (
+  <div
+    className={`w-full flex-1 shrink-0 rounded-3xl bg-[#082015] ring-1 ring-[#E6B84C]/22 shadow-[0_16px_44px_rgba(0,0,0,0.52)] ${
+      compact ? 'min-h-[200px] sm:min-h-[240px]' : 'min-h-[250px] sm:min-h-[340px]'
+    }`}
+  />
+);
 
 interface GameTableProps {
   phase: GamePhase;
@@ -58,10 +73,60 @@ export const GameTable: React.FC<GameTableProps> = ({
   onSkipSlowest,
 }) => {
   const [allocations, setAllocations] = useState<Record<string, number>>({});
+  const [impact, setImpact] = useState<{ tone: ImpactTone; key: number }>({
+    tone: null,
+    key: 0,
+  });
 
   useEffect(() => {
     setAllocations({});
   }, [pendingDistributeSips, round]);
+
+  // Trigger a short casino visual burst when a big roll lands
+  useEffect(() => {
+    if (isRolling || round === 0) return;
+
+    let tone: ImpactTone = null;
+    if (phase === 'PICK_TRIMAN') {
+      if (lastPickEffect?.type === 'triman_free') {
+        tone = 'gold';
+      }
+    } else if (lastEvaluation) {
+      if (
+        lastEvaluation.effects.some(
+          (e) => e.type === 'triman_chug' || e.type === 'roller_chug'
+        )
+      ) {
+        tone = 'chug';
+      } else if (
+        lastEvaluation.effects.some(
+          (e) => e.type === 'triman_free' || e.type === 'triman_drink'
+        )
+      ) {
+        tone = 'gold';
+      } else if (
+        lastEvaluation.effects.some(
+          (e) => e.type === 'fingers' || e.type === 'double' || e.type === 'everyone'
+        )
+      ) {
+        tone = 'emerald';
+      }
+    } else if (lastPickEffect?.type === 'triman_crowned') {
+      tone = 'gold';
+    }
+
+    if (!tone) {
+      setImpact((prev) => (prev.tone ? { tone: null, key: prev.key } : prev));
+      return;
+    }
+
+    setImpact((prev) => ({ tone, key: prev.key + 1 }));
+    const timer = window.setTimeout(() => {
+      setImpact((prev) => ({ tone: null, key: prev.key }));
+    }, 850);
+
+    return () => window.clearTimeout(timer);
+  }, [isRolling, round, phase, lastEvaluation, lastPickEffect]);
 
   const currentPlayer = players[currentPlayerIndex];
   const triman = players.find((p) => p.id === trimanId) ?? null;
@@ -157,11 +222,17 @@ export const GameTable: React.FC<GameTableProps> = ({
     );
   };
 
+  const verdictKey = `${phase}-${round}-${lastEvaluation?.dice.join('') ?? lastPickEffect?.id ?? 'init'}`;
+
   const renderPendingResolvers = () => {
     if (!hasPendingChoice) return null;
 
     return (
-      <div className="shrink-0 rounded-3xl bg-[#0F2C1F] ring-1 ring-[#E6B84C]/22 p-4 sm:p-5 shadow-[0_12px_32px_rgba(0,0,0,0.45)] space-y-3">
+      <div className="shrink-0 rounded-3xl casino-card ring-1 ring-[#E6B84C]/30 p-4 sm:p-5 space-y-3 animate-sheet-up">
+        <div
+          aria-hidden="true"
+          className="mx-auto -mt-1 mb-1 h-1 w-10 rounded-full bg-[#E6B84C]/30"
+        />
         {pendingDistributeSips > 0 && (
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -174,7 +245,7 @@ export const GameTable: React.FC<GameTableProps> = ({
               <button
                 type="button"
                 onClick={() => onConfirmDistribution({})}
-                className="text-xs text-[#9AB5A6] hover:text-[#F8F4E8]"
+                className="text-xs font-medium text-[#9AB5A6] hover:text-[#F8F4E8] transition-colors"
               >
                 Passer
               </button>
@@ -186,7 +257,7 @@ export const GameTable: React.FC<GameTableProps> = ({
                 return (
                   <div
                     key={p.id}
-                    className="flex items-center justify-between gap-2 rounded-2xl bg-[#081912] px-3.5 py-2"
+                    className="flex items-center justify-between gap-2 rounded-2xl bg-[#071811]/90 px-3.5 py-2 ring-1 ring-white/[0.05]"
                   >
                     <span className="truncate text-sm font-medium text-[#F8F4E8]">
                       {p.name}
@@ -197,7 +268,7 @@ export const GameTable: React.FC<GameTableProps> = ({
                         onClick={() => adjustAllocation(p.id, -1)}
                         disabled={count === 0}
                         aria-label={`Retirer à ${p.name}`}
-                        className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-xl bg-[#133626] text-[#F8F4E8] disabled:opacity-25"
+                        className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-xl bg-[#133626] text-[#F8F4E8] active:scale-[0.95] disabled:opacity-25 transition-all"
                       >
                         <Minus className="h-3.5 w-3.5" />
                       </button>
@@ -209,7 +280,7 @@ export const GameTable: React.FC<GameTableProps> = ({
                         onClick={() => adjustAllocation(p.id, 1)}
                         disabled={remainingSips === 0}
                         aria-label={`Donner à ${p.name}`}
-                        className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-xl bg-[#16803C] text-white disabled:opacity-25"
+                        className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-xl bg-[#16803C] text-white active:scale-[0.95] disabled:opacity-25 transition-all"
                       >
                         <Plus className="h-3.5 w-3.5" />
                       </button>
@@ -223,7 +294,7 @@ export const GameTable: React.FC<GameTableProps> = ({
               type="button"
               disabled={remainingSips > 0}
               onClick={() => onConfirmDistribution(allocations)}
-              className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-2xl bg-[#E6B84C] px-4 text-sm font-bold text-[#071610] hover:bg-[#F0C968] disabled:opacity-35 transition-colors"
+              className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-2xl bg-[#E6B84C] px-4 text-sm font-extrabold text-[#071610] hover:bg-[#F0C968] active:scale-[0.98] disabled:opacity-35 transition-all"
             >
               <Check className="h-4 w-4" />
               <span>Valider la distribution</span>
@@ -241,7 +312,7 @@ export const GameTable: React.FC<GameTableProps> = ({
               <button
                 type="button"
                 onClick={onSkipSlowest}
-                className="text-xs text-[#9AB5A6] hover:text-[#F8F4E8]"
+                className="text-xs font-medium text-[#9AB5A6] hover:text-[#F8F4E8] transition-colors"
               >
                 Passer
               </button>
@@ -252,7 +323,7 @@ export const GameTable: React.FC<GameTableProps> = ({
                   key={p.id}
                   type="button"
                   onClick={() => onPickSlowest(p.id)}
-                  className="min-h-[44px] rounded-2xl bg-[#081912] px-3 text-sm font-semibold text-[#F8F4E8] ring-1 ring-[#E6B84C]/15 hover:bg-[#E6B84C] hover:text-[#071610] transition-colors truncate"
+                  className="min-h-[44px] rounded-2xl bg-[#071811]/90 px-3 text-sm font-semibold text-[#F8F4E8] ring-1 ring-[#E6B84C]/18 hover:bg-[#E6B84C] hover:text-[#071610] active:scale-[0.97] transition-all truncate"
                 >
                   {p.name}
                 </button>
@@ -264,10 +335,19 @@ export const GameTable: React.FC<GameTableProps> = ({
     );
   };
 
+  const verdictImpactRing =
+    impact.tone === 'chug'
+      ? 'ring-[#F87171]/65'
+      : impact.tone === 'gold'
+      ? 'ring-[#E6B84C]/65'
+      : impact.tone === 'emerald'
+      ? 'ring-[#6EE7B7]/55'
+      : 'ring-[#E6B84C]/16';
+
   if (faceToFace) {
     const renderSideCard = (rotated: boolean) => (
       <div
-        className={`shrink-0 rounded-3xl bg-[#0C2319] ring-1 ring-[#E6B84C]/16 p-3 sm:p-3.5 shadow-[0_10px_28px_rgba(0,0,0,0.4)] flex flex-col gap-2 ${
+        className={`shrink-0 rounded-3xl casino-card ring-1 transition-colors duration-300 ${verdictImpactRing} p-3 sm:p-3.5 flex flex-col gap-2 ${
           rotated ? 'rotate-180' : ''
         }`}
       >
@@ -283,8 +363,10 @@ export const GameTable: React.FC<GameTableProps> = ({
           </div>
         </div>
 
-        <div className="rounded-2xl bg-[#081912] px-3 py-2">
-          {renderVerdictContent(true)}
+        <div className="rounded-2xl bg-[#071811]/90 px-3 py-2 ring-1 ring-white/[0.04]">
+          <div key={verdictKey} className="animate-verdict-enter">
+            {renderVerdictContent(true)}
+          </div>
         </div>
       </div>
     );
@@ -293,15 +375,19 @@ export const GameTable: React.FC<GameTableProps> = ({
       <div className="flex-1 min-h-0 flex flex-col gap-2.5 sm:gap-3">
         {renderSideCard(true)}
 
-        <DiceTray3D
-          dice={dice}
-          rollTrigger={rollTrigger}
-          isRolling={isRolling}
-          canRoll={true}
-          compact
-          faceToFace
-          onTapTray={onRollVirtual}
-        />
+        <Suspense fallback={<DiceTrayFallback compact />}>
+          <DiceTray3D
+            dice={dice}
+            rollTrigger={rollTrigger}
+            isRolling={isRolling}
+            canRoll={true}
+            compact
+            faceToFace
+            impactTone={impact.tone}
+            impactKey={impact.key}
+            onTapTray={onRollVirtual}
+          />
+        </Suspense>
 
         {renderPendingResolvers()}
 
@@ -313,7 +399,7 @@ export const GameTable: React.FC<GameTableProps> = ({
   return (
     <div className="flex-1 min-h-0 flex flex-col gap-2.5 sm:gap-3">
       {/* Turn & Triman Info Bar */}
-      <div className="shrink-0 rounded-3xl bg-[#0C2319] ring-1 ring-[#E6B84C]/16 px-4 py-3 shadow-[0_10px_28px_rgba(0,0,0,0.4)] flex items-center justify-between gap-3">
+      <div className="shrink-0 rounded-3xl casino-card ring-1 ring-[#E6B84C]/20 px-4 py-3 flex items-center justify-between gap-3">
         <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#F8F4E8] truncate">
           Tour de {currentPlayer.name}
         </h1>
@@ -330,38 +416,33 @@ export const GameTable: React.FC<GameTableProps> = ({
       </div>
 
       {/* Full-Height 3D WebGL Dice Stage */}
-      <DiceTray3D
-        dice={dice}
-        rollTrigger={rollTrigger}
-        isRolling={isRolling}
-        canRoll={true}
-        onTapTray={onRollVirtual}
-      />
+      <Suspense fallback={<DiceTrayFallback />}>
+        <DiceTray3D
+          dice={dice}
+          rollTrigger={rollTrigger}
+          isRolling={isRolling}
+          canRoll={true}
+          impactTone={impact.tone}
+          impactKey={impact.key}
+          onTapTray={onRollVirtual}
+        />
+      </Suspense>
 
       {/* Verdict Card */}
-      <section className="shrink-0 rounded-3xl bg-[#0C2319] ring-1 ring-[#E6B84C]/16 px-4 py-3.5 sm:px-5 shadow-[0_10px_28px_rgba(0,0,0,0.4)]">
-        {renderVerdictContent(false)}
+      <section
+        className={`shrink-0 rounded-3xl casino-card ring-1 transition-colors duration-300 ${verdictImpactRing} px-4 py-3.5 sm:px-5`}
+      >
+        <div key={verdictKey} className="animate-verdict-enter">
+          {renderVerdictContent(false)}
+        </div>
       </section>
 
       {/* Interactive Resolvers */}
       {renderPendingResolvers()}
 
-      {/* Quiet inline quick-reference strip */}
-      <p className="shrink-0 text-center text-[11px] sm:text-xs text-[#7D9C8A] leading-relaxed px-2">
-        <span className="font-mono text-[#E6B84C]">3</span> Triman
-        <span aria-hidden="true"> · </span>
-        <span className="font-mono text-[#F87171]">3+3</span> Cul sec Triman
-        <span aria-hidden="true"> · </span>
-        <span className="font-mono text-[#F87171]">1+1</span> Cul sec lanceur
-        <span aria-hidden="true"> · </span>
-        <span className="font-mono text-[#6EE7B7]">6+1/2/3</span> Doigts
-        <span aria-hidden="true"> · </span>
-        <span className="font-mono text-[#DCE8E0]">7/9/10/11</span>
-      </p>
-
       {/* Active Custom Party Rules */}
       {customRules.length > 0 && (
-        <div className="shrink-0 rounded-3xl bg-[#0C2319] ring-1 ring-[#E6B84C]/16 px-4 py-3 shadow-[0_8px_24px_rgba(0,0,0,0.34)]">
+        <div className="shrink-0 rounded-3xl casino-card ring-1 ring-[#E6B84C]/18 px-4 py-3">
           <p className="flex items-center gap-1.5 text-xs font-semibold text-[#E6B84C]">
             <ScrollText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>Règles de la soirée ({customRules.length})</span>

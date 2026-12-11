@@ -30,11 +30,12 @@ import {
 } from './utils/sound';
 import { AppLogo } from './components/AppLogo';
 import { SetupScreen } from './components/SetupScreen';
-import { GameTable } from './components/GameTable';
+import { GameTable, preloadDiceTray } from './components/GameTable';
 import { PlayersPanel } from './components/PlayersPanel';
 import { RulesPanel } from './components/RulesPanel';
 import { StatsPanel } from './components/StatsPanel';
 import { MobilePWAInstallPopup, OfflineIndicator, PWAInstallButton } from './components/PWAControls';
+import { useWakeLock } from './hooks/useWakeLock';
 
 type MobileTab = 'table' | 'players' | 'rules' | 'stats';
 type DesktopSideTab = 'players' | 'rules' | 'stats';
@@ -78,6 +79,9 @@ export default function App() {
   const [desktopSideTab, setDesktopSideTab] = useState<DesktopSideTab>('players');
   const [faceToFace, setFaceToFace] = useState(false);
 
+  // Keep mobile screen awake while a game is active
+  useWakeLock(phase !== 'SETUP');
+
   const rollTimerRef = useRef<number | null>(null);
   const lastShakeRef = useRef<number>(0);
 
@@ -104,6 +108,21 @@ export default function App() {
       }
     };
   }, []);
+
+  // Preload 3D dice chunk off the critical path while user sets up players
+  useEffect(() => {
+    if (phase !== 'SETUP') return;
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      const id = win.requestIdleCallback(() => preloadDiceTray(), { timeout: 1500 });
+      return () => win.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(() => preloadDiceTray(), 600);
+    return () => window.clearTimeout(timer);
+  }, [phase]);
 
   const safeIndex = Math.min(currentPlayerIndex, Math.max(0, players.length - 1));
   const currentPlayer = players[safeIndex];
@@ -247,7 +266,6 @@ export default function App() {
               ? `${extraEffects.join(' · ')} · Prochain 3 = Triman`
               : 'Prochain 3 = Triman',
           sips: 0,
-          targetPlayerIds: [],
         });
         setCurrentPlayerIndex((safeIndex + 1) % players.length);
       } else if (!evaluation.keepsDice) {
@@ -437,8 +455,8 @@ export default function App() {
       <OfflineIndicator />
       <MobilePWAInstallPopup hasBottomNav />
 
-      {/* Casino Lounge Header with Face-to-Face toggle */}
-      <header className="sticky top-0 z-30 shrink-0 bg-[#071610]/92">
+      {/* Casino Lounge Header with Face-to-Face toggle & Dynamic Island safe area */}
+      <header className="sticky top-0 z-30 shrink-0 bg-[#071610]/94 pt-safe px-safe backdrop-blur-md">
         <div className="mx-auto flex h-12 sm:h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
           <button
             type="button"
@@ -485,7 +503,7 @@ export default function App() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto w-full max-w-6xl flex-1 min-h-0 flex flex-col px-3 pt-2 pb-[calc(4.25rem+env(safe-area-inset-bottom,0px))] sm:px-6 sm:pt-3 lg:py-4 lg:pb-5">
+      <main className="mx-auto w-full max-w-6xl flex-1 min-h-0 flex flex-col pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] pt-2 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] sm:pl-[max(1.5rem,env(safe-area-inset-left,0px))] sm:pr-[max(1.5rem,env(safe-area-inset-right,0px))] sm:pt-3 lg:py-4 lg:pb-5">
         <div className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-12 lg:gap-6">
           {/* Dominant Game Table Column */}
           <div
@@ -515,10 +533,10 @@ export default function App() {
             />
           </div>
 
-          {/* Right Panel (Desktop) / Tab Views (Mobile) — velvet emerald with subtle brass hairline */}
+          {/* Right Panel (Desktop) / Tab Views (Mobile) — frosted velvet emerald */}
           <aside
-            className={`lg:col-span-5 lg:max-h-full lg:overflow-y-auto rounded-3xl bg-[#0C2319] ring-1 ring-[#E6B84C]/16 p-4 sm:p-5 shadow-[0_14px_38px_rgba(0,0,0,0.45)] ${
-              mobileTab === 'table' ? 'hidden lg:block' : 'block'
+            className={`lg:col-span-5 lg:max-h-full lg:overflow-y-auto rounded-3xl casino-card ring-1 ring-[#E6B84C]/20 p-4 sm:p-5 ${
+              mobileTab === 'table' ? 'hidden lg:block' : 'block animate-verdict-enter'
             }`}
           >
             {/* Single desktop tab switcher */}
@@ -629,12 +647,12 @@ export default function App() {
         </div>
       </main>
 
-      {/* Velvet Casino Mobile Bottom Tab Bar */}
+      {/* Floating Frosted-Glass Mobile Casino Dock */}
       <nav
         aria-label="Navigation"
-        className="fixed bottom-0 left-0 right-0 z-40 lg:hidden bg-[#081A12]/96 border-t border-[#E6B84C]/15 shadow-[0_-8px_24px_rgba(0,0,0,0.45)] pb-safe"
+        className="fixed bottom-[max(0.625rem,env(safe-area-inset-bottom,0px))] left-[max(0.75rem,env(safe-area-inset-left,0px))] right-[max(0.75rem,env(safe-area-inset-right,0px))] mx-auto max-w-md z-40 lg:hidden rounded-[22px] bg-[#0A2016]/88 backdrop-blur-xl ring-1 ring-[#E6B84C]/24 shadow-[0_16px_40px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(230,184,76,0.16)] p-1.5"
       >
-        <div className="grid grid-cols-4 h-14">
+        <div className="grid grid-cols-4 gap-1">
           {(
             [
               { id: 'table', label: 'Jeu', icon: Dices },
@@ -649,12 +667,16 @@ export default function App() {
                 key={id}
                 type="button"
                 onClick={() => setMobileTab(id)}
-                className={`flex flex-col items-center justify-center gap-0.5 transition-colors ${
-                  active ? 'text-[#E6B84C]' : 'text-[#739481] hover:text-[#F8F4E8]'
+                className={`flex min-h-[46px] flex-col items-center justify-center gap-0.5 rounded-2xl transition-all active:scale-[0.96] ${
+                  active
+                    ? 'bg-[#E6B84C]/16 text-[#E6B84C] ring-1 ring-[#E6B84C]/30'
+                    : 'text-[#84A492] hover:text-[#F8F4E8]'
                 }`}
               >
-                <Icon className="h-5 w-5" aria-hidden="true" />
-                <span className="text-[11px] font-medium leading-none">{label}</span>
+                <Icon className="h-[19px] w-[19px]" aria-hidden="true" />
+                <span className="text-[10px] font-semibold leading-none tracking-tight">
+                  {label}
+                </span>
               </button>
             );
           })}

@@ -24,19 +24,19 @@ export const StatsPanel: React.FC<StatsPanelProps> = ({
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-3 gap-2.5">
-        <div className="rounded-2xl bg-[#081912] p-3">
+        <div className="rounded-2xl bg-[#071811]/90 p-3 ring-1 ring-white/[0.05]">
           <p className="text-[11px] text-[#9AB5A6]">Lancers</p>
           <p className="mt-0.5 font-mono text-xl font-semibold text-[#F8F4E8] tabular-nums">
             {round}
           </p>
         </div>
-        <div className="rounded-2xl bg-[#081912] p-3">
+        <div className="rounded-2xl bg-[#071811]/90 p-3 ring-1 ring-white/[0.05]">
           <p className="text-[11px] text-[#9AB5A6]">Gorgées</p>
           <p className="mt-0.5 font-mono text-xl font-semibold text-[#E6B84C] tabular-nums">
             {totalSips}
           </p>
         </div>
-        <div className="rounded-2xl bg-[#081912] p-3">
+        <div className="rounded-2xl bg-[#071811]/90 p-3 ring-1 ring-white/[0.05]">
           <p className="text-[11px] text-[#9AB5A6]">Doubles</p>
           <p className="mt-0.5 font-mono text-xl font-semibold text-[#6EE7B7] tabular-nums">
             {totalDoubles}
@@ -44,7 +44,7 @@ export const StatsPanel: React.FC<StatsPanelProps> = ({
         </div>
       </div>
 
-      <div className="rounded-2xl bg-[#081912] px-3.5 py-2">
+      <div className="rounded-2xl bg-[#071811]/90 px-3.5 py-2 ring-1 ring-white/[0.05]">
         <table className="w-full text-left text-sm">
           <thead>
             <tr className="text-xs text-[#7D9C8A]">

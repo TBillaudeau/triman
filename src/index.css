@@ -12,6 +12,7 @@
     background-color: #071610;
     color: #f8f4e8;
     -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: none;
   }
 
   body {
@@ -23,6 +24,7 @@
       rgba(5, 15, 11, 0) 100%
     );
     background-attachment: fixed;
+    overscroll-behavior-y: none;
   }
 
   h1, h2, h3, .font-display {
@@ -31,6 +33,98 @@
   }
 }
 
-.pb-safe {
-  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.px-safe {
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+.casino-card {
+  background: linear-gradient(
+    180deg,
+    rgba(16, 46, 33, 0.92) 0%,
+    rgba(11, 33, 24, 0.96) 100%
+  );
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(230, 184, 76, 0.14);
+}
+
+@keyframes casino-impact-flash {
+  0% {
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes casino-impact-shake {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  20% {
+    transform: translate3d(-4px, 1px, 0);
+  }
+  40% {
+    transform: translate3d(4px, -1px, 0);
+  }
+  60% {
+    transform: translate3d(-3px, 1px, 0);
+  }
+  80% {
+    transform: translate3d(2px, 0, 0);
+  }
+}
+
+@keyframes verdict-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 5px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes sheet-up {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 20px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-impact-flash {
+  animation: casino-impact-flash 800ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-impact-shake {
+  animation: casino-impact-shake 360ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+.animate-verdict-enter {
+  animation: verdict-enter 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-sheet-up {
+  animation: sheet-up 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-impact-shake,
+  .animate-verdict-enter,
+  .animate-sheet-up {
+    animation: none;
+  }
 }

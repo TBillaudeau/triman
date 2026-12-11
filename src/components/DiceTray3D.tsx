@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
+export type ImpactTone = 'chug' | 'gold' | 'emerald' | null;
+
 interface DiceTray3DProps {
   dice: [number, number];
   rollTrigger: number;
@@ -10,13 +12,14 @@ interface DiceTray3DProps {
   canRoll: boolean;
   compact?: boolean;
   faceToFace?: boolean;
+  impactTone?: ImpactTone;
+  impactKey?: number;
   onTapTray: () => void;
 }
 
 // Reusable module-scope math objects (Zero GC inside render loop)
 const _upAxis = new THREE.Vector3(0, 1, 0);
 const _spinAxis = new THREE.Vector3();
-const _qStart = new THREE.Quaternion();
 const _qSpin = new THREE.Quaternion();
 const _qYaw = new THREE.Quaternion();
 const _qFace = new THREE.Quaternion();
@@ -62,7 +65,7 @@ function detectSoftwareWebGL(): boolean {
 }
 
 /** Procedural Monte-Carlo emerald baize felt tabletop with subtle double-brass casino inlay */
-function createSlateLeatherTextures(maxAnisotropy: number) {
+function createCasinoBaizeTextures(maxAnisotropy: number) {
   const size = 512;
   const colorCanvas = document.createElement('canvas');
   colorCanvas.width = size;
@@ -263,7 +266,6 @@ function createCompositeDie(
 interface DieAnimState {
   startPos: THREE.Vector3;
   endPos: THREE.Vector3;
-  startQuat: THREE.Quaternion;
   targetQuat: THREE.Quaternion;
   spinAxis: THREE.Vector3;
   totalSpinRad: number;
@@ -271,13 +273,15 @@ interface DieAnimState {
   phaseOffset: number;
 }
 
-export const DiceTray3D: React.FC<DiceTray3DProps> = ({
+const DiceTray3DInner: React.FC<DiceTray3DProps> = ({
   dice,
   rollTrigger,
   isRolling,
   canRoll,
   compact = false,
   faceToFace = false,
+  impactTone = null,
+  impactKey = 0,
   onTapTray,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -328,17 +332,48 @@ export const DiceTray3D: React.FC<DiceTray3DProps> = ({
     scene.background = new THREE.Color('#082015');
     scene.fog = new THREE.FogExp2('#082015', 0.048);
 
-    const width = Math.max(container.clientWidth, 240);
-    const height = Math.max(container.clientHeight, 200);
-    const camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 40);
+    const initialRect = container.getBoundingClientRect();
+    let lastW = Math.max(Math.round(initialRect.width), 1);
+    let lastH = Math.max(Math.round(initialRect.height), 1);
+    const camera = new THREE.PerspectiveCamera(34, lastW / lastH, 0.1, 40);
     camera.position.set(0, 5.8, 3.6);
     camera.lookAt(0, 0.15, 0);
-    renderer.setSize(width, height, false);
+    renderer.setSize(lastW, lastH, false);
 
-    // Studio environment reflections
+    const applyCameraAndSize = (w: number, h: number) => {
+      const aspect = w / h;
+      camera.aspect = aspect;
+      const zTilt = compact ? 1.55 : 3.4;
+      const yHeight = compact ? 6.15 : 5.55;
+      const baseDist = Math.hypot(yHeight, zTilt);
+      // Keep full horizontal & vertical framing without distortion on any mobile aspect ratio
+      const requiredZoom = (7.45 / Math.max(aspect, 0.52)) / baseDist;
+      const clampedZoom = Math.min(Math.max(requiredZoom, 0.92), 1.92);
+      camera.position.set(0, yHeight * clampedZoom, zTilt * clampedZoom);
+      camera.lookAt(0, 0.15, 0);
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h, false);
+    };
+
+    const syncSizeIfNeeded = () => {
+      const rect = container.getBoundingClientRect();
+      const w = Math.max(Math.round(rect.width), 1);
+      const h = Math.max(Math.round(rect.height), 1);
+      if (w !== lastW || h !== lastH) {
+        lastW = w;
+        lastH = h;
+        applyCameraAndSize(w, h);
+      }
+    };
+
+    applyCameraAndSize(lastW, lastH);
+
+    // Studio environment reflections (dispose temporary env scene immediately)
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const envTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
+    const roomEnv = new RoomEnvironment();
+    const envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
     scene.environment = envTarget.texture;
+    roomEnv.dispose();
     pmremGenerator.dispose();
 
     // Warm Monte-Carlo casino overhead lamp + emerald felt bounce + brass rim light
@@ -367,7 +402,7 @@ export const DiceTray3D: React.FC<DiceTray3DProps> = ({
     // Seamless matte casino green baize felt tabletop
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
     const { colorTex: padColorTex, bumpTex: padBumpTex } =
-      createSlateLeatherTextures(maxAniso);
+      createCasinoBaizeTextures(maxAniso);
 
     const floorGeo = new THREE.PlaneGeometry(24, 24);
     const floorMat = new THREE.MeshStandardMaterial({
@@ -508,7 +543,6 @@ export const DiceTray3D: React.FC<DiceTray3DProps> = ({
       {
         startPos: new THREE.Vector3(),
         endPos: new THREE.Vector3(),
-        startQuat: new THREE.Quaternion(),
         targetQuat: new THREE.Quaternion(),
         spinAxis: new THREE.Vector3(1, 0.4, 0.6).normalize(),
         totalSpinRad: Math.PI * 6,
@@ -518,7 +552,6 @@ export const DiceTray3D: React.FC<DiceTray3DProps> = ({
       {
         startPos: new THREE.Vector3(),
         endPos: new THREE.Vector3(),
-        startQuat: new THREE.Quaternion(),
         targetQuat: new THREE.Quaternion(),
         spinAxis: new THREE.Vector3(-0.6, 0.5, 1).normalize(),
         totalSpinRad: Math.PI * 6.5,
@@ -597,7 +630,6 @@ export const DiceTray3D: React.FC<DiceTray3DProps> = ({
       const spinRemaining = Math.pow(1 - localT, 2.2) * anim.totalSpinRad;
       _spinAxis.copy(anim.spinAxis);
       _qSpin.setFromAxisAngle(_spinAxis, spinRemaining);
-      _qStart.copy(anim.startQuat);
       _qTarget.copy(anim.targetQuat);
       die.quaternion.copy(_qTarget).premultiply(_qSpin);
       if (localT >= 0.999) {
@@ -620,6 +652,7 @@ export const DiceTray3D: React.FC<DiceTray3DProps> = ({
       frameId = requestAnimationFrame(() => {
         if (disposed) return;
         renderDirty = false;
+        syncSizeIfNeeded();
         renderer.render(scene, camera);
         const done = () => {
           renderBusy = false;
@@ -644,6 +677,7 @@ export const DiceTray3D: React.FC<DiceTray3DProps> = ({
       updateDieFrame(die1, shadow1, shadowMat1, animStates[0], elapsed);
       updateDieFrame(die2, shadow2, shadowMat2, animStates[1], elapsed);
 
+      syncSizeIfNeeded();
       renderer.render(scene, camera);
 
       if (elapsed < ROLL_DURATION) {
@@ -655,6 +689,7 @@ export const DiceTray3D: React.FC<DiceTray3DProps> = ({
       } else {
         updateDieFrame(die1, shadow1, shadowMat1, animStates[0], ROLL_DURATION);
         updateDieFrame(die2, shadow2, shadowMat2, animStates[1], ROLL_DURATION);
+        syncSizeIfNeeded();
         renderer.render(scene, camera);
         stateRef.current.animating = false;
       }
@@ -675,7 +710,6 @@ export const DiceTray3D: React.FC<DiceTray3DProps> = ({
 
       animStates[0].startPos.set(entryX1, 1.5, 1.3);
       animStates[0].endPos.set(leftX, DIE_HALF, leftZ);
-      animStates[0].startQuat.copy(die1.quaternion);
       getFaceUpQuaternion(d1, (Math.random() - 0.5) * 1.1, animStates[0].targetQuat);
       animStates[0].spinAxis
         .set(0.7 + Math.random() * 0.6, 0.35, (Math.random() - 0.5) * 1.2)
@@ -686,7 +720,6 @@ export const DiceTray3D: React.FC<DiceTray3DProps> = ({
 
       animStates[1].startPos.set(entryX2, 1.7, 1.45);
       animStates[1].endPos.set(rightX, DIE_HALF, rightZ);
-      animStates[1].startQuat.copy(die2.quaternion);
       getFaceUpQuaternion(d2, (Math.random() - 0.5) * 1.1, animStates[1].targetQuat);
       animStates[1].spinAxis
         .set(-(0.6 + Math.random() * 0.6), 0.45, 0.5 + Math.random() * 0.7)
@@ -703,29 +736,22 @@ export const DiceTray3D: React.FC<DiceTray3DProps> = ({
 
     stateRef.current.triggerRoll = startRollAnimation;
 
-    const resizeObserver = new ResizeObserver((entries) => {
+    const handleViewportResize = () => {
       if (disposed) return;
-      for (const entry of entries) {
-        const w = Math.max(Math.floor(entry.contentRect.width), 160);
-        const h = Math.max(Math.floor(entry.contentRect.height), 140);
-        const aspect = w / h;
-        camera.aspect = aspect;
-        const zTilt = compact ? 1.55 : 3.4;
-        const yHeight = compact ? 6.15 : 5.55;
-        const baseDist = Math.hypot(yHeight, zTilt);
-        // Guarantee full horizontal framing on tall portrait screens while keeping dice big on wide screens
-        const requiredZoom = (7.45 / Math.max(aspect, 0.52)) / baseDist;
-        const clampedZoom = Math.min(Math.max(requiredZoom, 0.9), 1.92);
-        camera.position.set(0, yHeight * clampedZoom, zTilt * clampedZoom);
-        camera.lookAt(0, 0.15, 0);
-        camera.updateProjectionMatrix();
-        renderer.setSize(w, h, false);
-        if (!stateRef.current.animating) {
+      syncSizeIfNeeded();
+      if (!stateRef.current.animating) {
+        if (!isSoftwareGl) {
+          renderer.render(scene, camera);
+        } else {
           renderOnce();
         }
       }
-    });
+    };
+
+    const resizeObserver = new ResizeObserver(handleViewportResize);
     resizeObserver.observe(container);
+    window.addEventListener('resize', handleViewportResize);
+    window.addEventListener('orientationchange', handleViewportResize);
 
     const onContextLost = (e: Event) => {
       e.preventDefault();
@@ -733,6 +759,7 @@ export const DiceTray3D: React.FC<DiceTray3DProps> = ({
       clearTimeout(frameId);
     };
     const onContextRestored = () => {
+      syncSizeIfNeeded();
       renderOnce();
     };
     renderer.domElement.addEventListener('webglcontextlost', onContextLost);
@@ -746,6 +773,8 @@ export const DiceTray3D: React.FC<DiceTray3DProps> = ({
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
       resizeObserver.disconnect();
+      window.removeEventListener('resize', handleViewportResize);
+      window.removeEventListener('orientationchange', handleViewportResize);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
 
@@ -778,12 +807,30 @@ export const DiceTray3D: React.FC<DiceTray3DProps> = ({
     }
   }, [rollTrigger, dice]);
 
+  const impactRingClass =
+    impactTone === 'chug'
+      ? 'ring-2 ring-[#F87171]/80'
+      : impactTone === 'gold'
+      ? 'ring-2 ring-[#E6B84C]/80'
+      : impactTone === 'emerald'
+      ? 'ring-2 ring-[#6EE7B7]/70'
+      : 'ring-1 ring-[#E6B84C]/22';
+
+  const impactOverlayClass =
+    impactTone === 'chug'
+      ? 'bg-[radial-gradient(circle_at_center,rgba(248,113,113,0.08)_22%,rgba(239,68,68,0.45)_100%)]'
+      : impactTone === 'gold'
+      ? 'bg-[radial-gradient(circle_at_center,rgba(230,184,76,0.1)_24%,rgba(230,184,76,0.42)_100%)]'
+      : 'bg-[radial-gradient(circle_at_center,rgba(110,231,183,0.08)_24%,rgba(52,211,153,0.34)_100%)]';
+
   return (
     <div
-      className={`relative w-full flex-1 overflow-hidden rounded-3xl bg-[#082015] ring-1 ring-[#E6B84C]/22 shadow-[0_16px_44px_rgba(0,0,0,0.52)] ${
+      className={`relative w-full flex-1 shrink-0 overflow-hidden rounded-3xl bg-[#082015] shadow-[0_16px_44px_rgba(0,0,0,0.52)] transition-shadow duration-300 ${impactRingClass} ${
+        impactTone === 'chug' ? 'animate-impact-shake' : ''
+      } ${
         compact
-          ? 'min-h-[210px] sm:min-h-[240px]'
-          : 'min-h-[280px] sm:min-h-[340px]'
+          ? 'min-h-[200px] sm:min-h-[240px]'
+          : 'min-h-[250px] sm:min-h-[340px]'
       }`}
     >
       <div
@@ -804,6 +851,14 @@ export const DiceTray3D: React.FC<DiceTray3DProps> = ({
           canRoll && !isRolling ? 'cursor-pointer' : 'cursor-default'
         }`}
       />
+
+      {impactTone && impactKey > 0 && (
+        <div
+          key={impactKey}
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-0 rounded-3xl animate-impact-flash ${impactOverlayClass}`}
+        />
+      )}
 
       {!isRolling && (
         <>
@@ -842,3 +897,6 @@ export const DiceTray3D: React.FC<DiceTray3DProps> = ({
     </div>
   );
 };
+
+export const DiceTray3D = React.memo(DiceTray3DInner);
+export default DiceTray3D;

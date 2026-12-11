@@ -49,16 +49,16 @@ export const PlayersPanel: React.FC<PlayersPanelProps> = ({
           return (
             <li
               key={player.id}
-              className={`flex items-center justify-between gap-2 rounded-2xl px-3 py-2 transition-colors ${
+              className={`flex items-center justify-between gap-2 rounded-2xl px-3 py-2 transition-all ${
                 isTurn
-                  ? 'bg-[#133827] ring-1 ring-[#E6B84C]/30'
-                  : 'bg-[#081912]'
+                  ? 'bg-[#143B29]/90 ring-1 ring-[#E6B84C]/38'
+                  : 'bg-[#071811]/90 ring-1 ring-white/[0.04]'
               }`}
             >
               <button
                 type="button"
                 onClick={() => onSelectTurn(index)}
-                className="flex min-h-[42px] flex-1 min-w-0 items-center gap-2.5 text-left"
+                className="flex min-h-[44px] flex-1 min-w-0 items-center gap-2.5 text-left"
               >
                 <span className="font-mono text-xs text-[#E6B84C]/70 tabular-nums w-4 shrink-0">
                   {index + 1}

@@ -49,9 +49,8 @@ export interface RollEffect {
   id: string;
   type: EffectType;
   title: string;
-  detail: string;
+  detail?: string;
   sips: number;
-  targetPlayerIds: string[];
   /** Action interactive optionnelle (distribution ou joueur le plus lent) */
   pendingAction?: 'distribute' | 'pick_slowest';
   /** Libellé personnalisé pour le sélecteur du joueur le plus lent (6+1/2/3 ou 11 nez) */
@@ -115,12 +114,12 @@ export function createPlayer(name: string): Player {
   };
 }
 
-export function getLeftPlayer(players: Player[], currentIndex: number): Player {
+function getLeftPlayer(players: Player[], currentIndex: number): Player {
   const idx = (currentIndex - 1 + players.length) % players.length;
   return players[idx];
 }
 
-export function getRightPlayer(players: Player[], currentIndex: number): Player {
+function getRightPlayer(players: Player[], currentIndex: number): Player {
   const idx = (currentIndex + 1) % players.length;
   return players[idx];
 }
@@ -152,9 +151,7 @@ export function evaluateTrimanPickRoll(
         id: 'triman_crowned',
         type: 'triman_crowned',
         title: `${roller.name} est le Triman`,
-        detail: '',
         sips: 1,
-        targetPlayerIds: [roller.id],
       },
     };
   }
@@ -165,9 +162,7 @@ export function evaluateTrimanPickRoll(
       id: 'pick_miss',
       type: 'nothing',
       title: 'Pas de 3',
-      detail: '',
       sips: 0,
-      targetPlayerIds: [],
     },
   };
 }
@@ -219,9 +214,7 @@ export function evaluateGameRoll(
       id: 'double_3_chug',
       type: 'triman_chug',
       title: `Cul sec Triman (${triman.name})`,
-      detail: '',
       sips: 5,
-      targetPlayerIds: [triman.id],
     });
   } else {
     // 3 simple ou somme 1+2 = 3
@@ -234,9 +227,7 @@ export function evaluateGameRoll(
           id: 'triman_free',
           type: 'triman_free',
           title: `${triman.name} se libère`,
-          detail: '',
           sips: 0,
-          targetPlayerIds: [triman.id],
         });
       } else {
         addSips(triman.id, 1);
@@ -244,9 +235,7 @@ export function evaluateGameRoll(
           id: 'triman_drink',
           type: 'triman_drink',
           title: `Triman (${triman.name}) boit 1`,
-          detail: '',
           sips: 1,
-          targetPlayerIds: [triman.id],
         });
       }
     }
@@ -259,9 +248,7 @@ export function evaluateGameRoll(
       id: 'double_1_chug',
       type: 'roller_chug',
       title: `Cul sec pour ${roller.name}`,
-      detail: '',
       sips: 5,
-      targetPlayerIds: [roller.id],
     });
   }
 
@@ -272,9 +259,7 @@ export function evaluateGameRoll(
       id: `fingers_6_${low}`,
       type: 'fingers',
       title: `Montre ${low} doigt${plural}`,
-      detail: '',
       sips: 1,
-      targetPlayerIds: [],
       pendingAction: 'pick_slowest',
       slowestPrompt: `Dernier à montrer ${low} doigt${plural}`,
     });
@@ -287,9 +272,7 @@ export function evaluateGameRoll(
       id: 'sum_7',
       type: 'left',
       title: `${leftPlayer.name} (gauche) boit 1`,
-      detail: '',
       sips: 1,
-      targetPlayerIds: [leftPlayer.id],
     });
   }
 
@@ -300,9 +283,7 @@ export function evaluateGameRoll(
       id: 'sum_9',
       type: 'right',
       title: `${rightPlayer.name} (droite) boit 1`,
-      detail: '',
       sips: 1,
-      targetPlayerIds: [rightPlayer.id],
     });
   }
 
@@ -313,9 +294,7 @@ export function evaluateGameRoll(
       id: 'sum_10',
       type: 'everyone',
       title: 'Tout le monde boit 1',
-      detail: '',
       sips: 1,
-      targetPlayerIds: players.map((p) => p.id),
     });
   }
 
@@ -326,9 +305,7 @@ export function evaluateGameRoll(
         id: 'sum_11_nose',
         type: 'nose',
         title: 'Doigt sur le nez',
-        detail: '',
         sips: 1,
-        targetPlayerIds: [],
         pendingAction: 'pick_slowest',
         slowestPrompt: 'Dernier au doigt sur le nez',
       });
@@ -338,9 +315,7 @@ export function evaluateGameRoll(
         id: 'sum_11_roller',
         type: 'roller',
         title: `${roller.name} boit 1`,
-        detail: '',
         sips: 1,
-        targetPlayerIds: [roller.id],
       });
     }
   }
@@ -351,9 +326,7 @@ export function evaluateGameRoll(
       id: `double_${d1}`,
       type: 'double',
       title: `Distribue ${d1} gorgées`,
-      detail: '',
       sips: d1,
-      targetPlayerIds: [],
       pendingAction: 'distribute',
     });
   }
@@ -365,9 +338,7 @@ export function evaluateGameRoll(
       id: 'nothing',
       type: 'nothing',
       title: `Passe à ${rightPlayer.name}`,
-      detail: '',
       sips: 0,
-      targetPlayerIds: [],
     });
   }
 
