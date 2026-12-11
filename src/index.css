@@ -1,0 +1,36 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: #071610;
+    color: #f8f4e8;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    background-color: #071610;
+    background-image: radial-gradient(
+      ellipse 85% 55% at 50% 0%,
+      rgba(22, 86, 56, 0.42) 0%,
+      rgba(10, 36, 25, 0.25) 48%,
+      rgba(5, 15, 11, 0) 100%
+    );
+    background-attachment: fixed;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}

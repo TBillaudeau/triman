@@ -1,0 +1,6 @@
+{
+  "name": "Triman — Jeu de Dés",
+  "description": "Le classique jeu d'alcool Triman aux dés entre potes, jouable hors-ligne en PWA sur mobile et ordinateur.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
