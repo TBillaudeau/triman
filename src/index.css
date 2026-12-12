@@ -1,39 +1,48 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
-  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-display: "Bricolage Grotesque Variable", "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
-    background-color: #071610;
-    color: #f8f4e8;
+    background-color: #040f0a;
+    color: #f3efe4;
     -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
     overscroll-behavior-y: none;
     overflow-x: clip;
     min-height: 100%;
   }
 
   body {
-    background-color: #071610;
-    background-image: radial-gradient(
-      ellipse 90% 50% at 50% 0%,
-      rgba(22, 86, 56, 0.42) 0%,
-      rgba(10, 36, 25, 0.24) 48%,
-      rgba(5, 15, 11, 0) 100%
-    );
-    background-repeat: no-repeat;
+    background-color: #040f0a;
     overscroll-behavior-y: none;
     overflow-x: clip;
     min-height: 100vh;
     min-height: 100dvh;
   }
 
+  input,
+  textarea {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  button,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+
   h1, h2, h3, .font-display {
     font-family: var(--font-display);
+    letter-spacing: -0.025em;
     text-wrap: balance;
   }
 }
@@ -47,15 +56,24 @@
   padding-right: env(safe-area-inset-right, 0px);
 }
 
-.casino-card {
-  background: linear-gradient(
-    180deg,
-    rgba(16, 46, 33, 0.92) 0%,
-    rgba(11, 33, 24, 0.96) 100%
-  );
+.glass-surface {
+  background-color: rgba(8, 25, 18, 0.72);
+  backdrop-filter: blur(24px) saturate(155%);
+  -webkit-backdrop-filter: blur(24px) saturate(155%);
   box-shadow:
     0 12px 32px rgba(0, 0, 0, 0.42),
-    inset 0 1px 0 rgba(230, 184, 76, 0.14);
+    inset 0 1px 0 rgba(255, 255, 255, 0.11),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.28);
+}
+
+.glass-dock {
+  background-color: rgba(6, 20, 14, 0.76);
+  backdrop-filter: blur(28px) saturate(170%);
+  -webkit-backdrop-filter: blur(28px) saturate(170%);
+  box-shadow:
+    0 16px 38px rgba(0, 0, 0, 0.58),
+    inset 0 1px 0 rgba(181, 136, 44, 0.22),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.35);
 }
 
 @keyframes casino-impact-flash {
@@ -67,24 +85,6 @@
   }
   100% {
     opacity: 0;
-  }
-}
-
-@keyframes casino-impact-shake {
-  0%, 100% {
-    transform: translate3d(0, 0, 0);
-  }
-  20% {
-    transform: translate3d(-4px, 1px, 0);
-  }
-  40% {
-    transform: translate3d(4px, -1px, 0);
-  }
-  60% {
-    transform: translate3d(-3px, 1px, 0);
-  }
-  80% {
-    transform: translate3d(2px, 0, 0);
   }
 }
 
@@ -110,12 +110,17 @@
   }
 }
 
-.animate-impact-flash {
-  animation: casino-impact-flash 800ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+@keyframes tap-hint-blink {
+  0%, 100% {
+    opacity: 0.92;
+  }
+  50% {
+    opacity: 0.24;
+  }
 }
 
-.animate-impact-shake {
-  animation: casino-impact-shake 360ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+.animate-impact-flash {
+  animation: casino-impact-flash 800ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .animate-verdict-enter {
@@ -126,10 +131,14 @@
   animation: sheet-up 240ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
+.animate-tap-blink {
+  animation: tap-hint-blink 1.5s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .animate-impact-shake,
   .animate-verdict-enter,
-  .animate-sheet-up {
+  .animate-sheet-up,
+  .animate-tap-blink {
     animation: none;
   }
 }

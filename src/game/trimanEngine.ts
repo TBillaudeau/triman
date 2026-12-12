@@ -23,13 +23,6 @@ export interface HouseRules {
   soundEnabled: boolean;
 }
 
-export interface CustomPartyRule {
-  id: string;
-  text: string;
-  authorName: string;
-  createdAt: number;
-}
-
 export type EffectType =
   | 'triman_drink'
   | 'triman_free'
@@ -87,7 +80,6 @@ export interface PersistedGameState {
   round: number;
   lastDice: [number, number];
   history: RollHistoryEntry[];
-  customRules: CustomPartyRule[];
   houseRules: HouseRules;
 }
 
@@ -124,10 +116,22 @@ function getRightPlayer(players: Player[], currentIndex: number): Player {
   return players[idx];
 }
 
+function secureDieFace(): number {
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const buf = new Uint32Array(1);
+    const limit = 0x100000000 - (0x100000000 % 6);
+    let val = 0;
+    do {
+      crypto.getRandomValues(buf);
+      val = buf[0];
+    } while (val >= limit);
+    return (val % 6) + 1;
+  }
+  return Math.floor(Math.random() * 6) + 1;
+}
+
 export function rollRandomDice(): [number, number] {
-  const d1 = Math.floor(Math.random() * 6) + 1;
-  const d2 = Math.floor(Math.random() * 6) + 1;
-  return [d1, d2];
+  return [secureDieFace(), secureDieFace()];
 }
 
 /**
@@ -354,31 +358,146 @@ export function evaluateGameRoll(
 
 const STORAGE_KEY = 'triman_pwa_state_v1';
 
+const VALID_PHASES: ReadonlySet<GamePhase> = new Set(['SETUP', 'PICK_TRIMAN', 'PLAYING']);
+
+function toNonNegInt(val: unknown): number {
+  return typeof val === 'number' && Number.isFinite(val) && val >= 0
+    ? Math.floor(val)
+    : 0;
+}
+
+function toDieValue(val: unknown, fallback: number): number {
+  return typeof val === 'number' && Number.isInteger(val) && val >= 1 && val <= 6
+    ? val
+    : fallback;
+}
+
+function sanitizePlayer(raw: unknown, index: number): Player | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const name = typeof obj.name === 'string' ? obj.name.trim().slice(0, 22) : '';
+  const id =
+    typeof obj.id === 'string' && obj.id.length > 0 && obj.id.length <= 64
+      ? obj.id
+      : `p_restored_${index}`;
+  return {
+    id,
+    name: name || `Joueur ${index + 1}`,
+    sipsTaken: toNonNegInt(obj.sipsTaken),
+    sipsGiven: toNonNegInt(obj.sipsGiven),
+    rollsCount: toNonNegInt(obj.rollsCount),
+    trimanCount: toNonNegInt(obj.trimanCount),
+    doublesCount: toNonNegInt(obj.doublesCount),
+  };
+}
+
+function sanitizeHistoryEntry(raw: unknown): RollHistoryEntry | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const diceRaw = Array.isArray(obj.dice) ? obj.dice : [];
+  if (typeof obj.id !== 'string' || typeof obj.rollerName !== 'string') return null;
+  return {
+    id: obj.id.slice(0, 64),
+    round: toNonNegInt(obj.round),
+    rollerId: typeof obj.rollerId === 'string' ? obj.rollerId.slice(0, 64) : '',
+    rollerName: obj.rollerName.slice(0, 22),
+    dice: [toDieValue(diceRaw[0], 3), toDieValue(diceRaw[1], 4)],
+    summary: typeof obj.summary === 'string' ? obj.summary.slice(0, 160) : '',
+    keepsDice: Boolean(obj.keepsDice),
+    timestamp: toNonNegInt(obj.timestamp),
+  };
+}
+
 export function loadPersistedState(): PersistedGameState | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as PersistedGameState;
-    if (!parsed || !Array.isArray(parsed.players) || parsed.players.length < 2) {
+    if (!raw || raw.length > 200_000) return null;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.players)) {
       return null;
     }
+
+    const sanitizedPlayers = parsed.players
+      .slice(0, 12)
+      .map((p, idx) => sanitizePlayer(p, idx))
+      .filter((p): p is Player => p !== null);
+
+    if (sanitizedPlayers.length < 2) {
+      return null;
+    }
+
+    const phase: GamePhase =
+      typeof parsed.phase === 'string' && VALID_PHASES.has(parsed.phase as GamePhase)
+        ? (parsed.phase as GamePhase)
+        : 'SETUP';
+
+    const round = toNonNegInt(parsed.round);
     const isUntouchedLegacyDefaults =
-      parsed.phase === 'SETUP' &&
-      (parsed.round ?? 0) === 0 &&
-      parsed.players.length === LEGACY_DEFAULT_PLAYER_NAMES.length &&
-      parsed.players.every((p, idx) => p.name === LEGACY_DEFAULT_PLAYER_NAMES[idx]);
+      phase === 'SETUP' &&
+      round === 0 &&
+      sanitizedPlayers.length === LEGACY_DEFAULT_PLAYER_NAMES.length &&
+      sanitizedPlayers.every((p, idx) => p.name === LEGACY_DEFAULT_PLAYER_NAMES[idx]);
+
+    const finalPlayers = isUntouchedLegacyDefaults
+      ? DEFAULT_PLAYER_NAMES.map((n) => createPlayer(n))
+      : sanitizedPlayers;
+
+    const rawIndex = toNonNegInt(parsed.currentPlayerIndex);
+    const currentPlayerIndex = Math.min(rawIndex, finalPlayers.length - 1);
+
+    const trimanId =
+      typeof parsed.trimanId === 'string' &&
+      finalPlayers.some((p) => p.id === parsed.trimanId)
+        ? parsed.trimanId
+        : null;
+
+    const rawDice = Array.isArray(parsed.lastDice) ? parsed.lastDice : [];
+    const lastDice: [number, number] = [
+      toDieValue(rawDice[0], 3),
+      toDieValue(rawDice[1], 4),
+    ];
+
+    const hr =
+      parsed.houseRules && typeof parsed.houseRules === 'object'
+        ? (parsed.houseRules as Record<string, unknown>)
+        : {};
+
+    const houseRules: HouseRules = {
+      trimanFreesOnThree:
+        typeof hr.trimanFreesOnThree === 'boolean'
+          ? hr.trimanFreesOnThree
+          : DEFAULT_HOUSE_RULES.trimanFreesOnThree,
+      sumThreeCounts:
+        typeof hr.sumThreeCounts === 'boolean'
+          ? hr.sumThreeCounts
+          : DEFAULT_HOUSE_RULES.sumThreeCounts,
+      elevenRule: hr.elevenRule === 'nose' ? 'nose' : 'roller',
+      shakeToRoll:
+        typeof hr.shakeToRoll === 'boolean'
+          ? hr.shakeToRoll
+          : DEFAULT_HOUSE_RULES.shakeToRoll,
+      soundEnabled:
+        typeof hr.soundEnabled === 'boolean'
+          ? hr.soundEnabled
+          : DEFAULT_HOUSE_RULES.soundEnabled,
+    };
+
+    const history = Array.isArray(parsed.history)
+      ? parsed.history
+          .slice(0, 50)
+          .map(sanitizeHistoryEntry)
+          .filter((h): h is RollHistoryEntry => h !== null)
+      : [];
 
     return {
-      ...parsed,
-      players: isUntouchedLegacyDefaults
-        ? DEFAULT_PLAYER_NAMES.map((n) => createPlayer(n))
-        : parsed.players,
-      houseRules: {
-        ...DEFAULT_HOUSE_RULES,
-        ...(parsed.houseRules ?? {}),
-      },
-      customRules: Array.isArray(parsed.customRules) ? parsed.customRules : [],
-      history: Array.isArray(parsed.history) ? parsed.history : [],
+      phase,
+      players: finalPlayers,
+      currentPlayerIndex,
+      trimanId,
+      round,
+      lastDice,
+      houseRules,
+      history,
     };
   } catch {
     return null;

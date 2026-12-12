@@ -1,9 +1,16 @@
+import '@fontsource-variable/bricolage-grotesque';
+import '@fontsource-variable/plus-jakarta-sans';
+import '@fontsource-variable/jetbrains-mono';
 import { createRoot } from 'react-dom/client';
-import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
+import { ErrorBoundary } from './components/ErrorBoundary.tsx';
+import { initPWAUpdater } from './utils/pwaUpdate.ts';
 import './index.css';
 
-// Register service worker for offline PWA support
-registerSW({ immediate: true });
+initPWAUpdater();
 
-createRoot(document.getElementById('root')!).render(<App />);
+createRoot(document.getElementById('root')!).render(
+  <ErrorBoundary>
+    <App />
+  </ErrorBoundary>
+);

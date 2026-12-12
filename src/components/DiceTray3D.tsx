@@ -13,6 +13,7 @@ interface DiceTray3DProps {
   canRoll: boolean;
   compact?: boolean;
   faceToFace?: boolean;
+  paused?: boolean;
   impactTone?: ImpactTone;
   impactKey?: number;
   onTapTray: () => void;
@@ -65,7 +66,7 @@ function detectSoftwareWebGL(): boolean {
   }
 }
 
-/** Procedural Monte-Carlo emerald baize felt tabletop with subtle double-brass casino inlay */
+/** Procedural emerald velvet baize tabletop with subtle double-gold hairline ring */
 function createCasinoBaizeTextures(maxAnisotropy: number) {
   const size = 512;
   const colorCanvas = document.createElement('canvas');
@@ -73,18 +74,7 @@ function createCasinoBaizeTextures(maxAnisotropy: number) {
   colorCanvas.height = size;
   const ctx = colorCanvas.getContext('2d')!;
 
-  const grad = ctx.createRadialGradient(
-    size * 0.5,
-    size * 0.5,
-    size * 0.04,
-    size * 0.5,
-    size * 0.5,
-    size * 0.58
-  );
-  grad.addColorStop(0, '#196240');
-  grad.addColorStop(0.48, '#10442C');
-  grad.addColorStop(1, '#082217');
-  ctx.fillStyle = grad;
+  ctx.fillStyle = '#0A291B';
   ctx.fillRect(0, 0, size, size);
 
   const imgData = ctx.getImageData(0, 0, size, size);
@@ -117,15 +107,15 @@ function createCasinoBaizeTextures(maxAnisotropy: number) {
   ctx.putImageData(imgData, 0, 0);
   bCtx.putImageData(bumpImg, 0, 0);
 
-  // Subtle classic gold casino table inner lines
-  ctx.strokeStyle = 'rgba(230, 184, 76, 0.28)';
-  ctx.lineWidth = 2;
+  // Subtle gold hairline arena lines
+  ctx.strokeStyle = 'rgba(181, 136, 44, 0.28)';
+  ctx.lineWidth = 1.8;
   ctx.beginPath();
   ctx.arc(size / 2, size / 2, size * 0.34, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(230, 184, 76, 0.14)';
-  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = 'rgba(181, 136, 44, 0.14)';
+  ctx.lineWidth = 1.1;
   ctx.beginPath();
   ctx.arc(size / 2, size / 2, size * 0.315, 0, Math.PI * 2);
   ctx.stroke();
@@ -282,6 +272,7 @@ const DiceTray3DInner: React.FC<DiceTray3DProps> = ({
   canRoll,
   compact = false,
   faceToFace = false,
+  paused = false,
   impactTone = null,
   impactKey = 0,
   onTapTray,
@@ -293,13 +284,16 @@ const DiceTray3DInner: React.FC<DiceTray3DProps> = ({
   const stateRef = useRef({
     dice,
     rollTrigger,
+    paused,
     animating: false,
     animTime: 0,
     lastProcessedTrigger: rollTrigger,
     triggerRoll: null as null | ((d1: number, d2: number) => void),
+    redraw: null as null | (() => void),
   });
 
   stateRef.current.dice = dice;
+  stateRef.current.paused = paused;
 
   useEffect(() => {
     const container = mountRef.current;
@@ -328,12 +322,11 @@ const DiceTray3DInner: React.FC<DiceTray3DProps> = ({
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
 
-    container.innerHTML = '';
-    container.appendChild(renderer.domElement);
+    container.replaceChildren(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#082015');
-    scene.fog = new THREE.FogExp2('#082015', 0.048);
+    scene.background = new THREE.Color('#05160E');
+    scene.fog = new THREE.FogExp2('#05160E', 0.045);
 
     const initialRect = container.getBoundingClientRect();
     let lastW = Math.max(Math.round(initialRect.width), 1);
@@ -346,14 +339,23 @@ const DiceTray3DInner: React.FC<DiceTray3DProps> = ({
     const applyCameraAndSize = (w: number, h: number) => {
       const aspect = w / h;
       camera.aspect = aspect;
-      const zTilt = compact ? 1.55 : 3.4;
-      const yHeight = compact ? 6.15 : 5.55;
-      const baseDist = Math.hypot(yHeight, zTilt);
-      // Keep full horizontal & vertical framing without distortion on any mobile aspect ratio
-      const requiredZoom = (7.45 / Math.max(aspect, 0.52)) / baseDist;
-      const clampedZoom = Math.min(Math.max(requiredZoom, 0.92), 1.92);
-      camera.position.set(0, yHeight * clampedZoom, zTilt * clampedZoom);
-      camera.lookAt(0, 0.15, 0);
+      if (faceToFace) {
+        // Pure top-down overhead view so both facing players read the top face straight-on
+        const yHeight = 6.2;
+        const requiredZoom = (7.1 / Math.max(aspect, 0.52)) / yHeight;
+        const clampedZoom = Math.min(Math.max(requiredZoom, 0.85), 1.85);
+        camera.position.set(0, yHeight * clampedZoom, 0.001);
+        camera.lookAt(0, 0, 0);
+      } else {
+        const zTilt = compact ? 1.55 : 3.4;
+        const yHeight = compact ? 6.15 : 5.55;
+        const baseDist = Math.hypot(yHeight, zTilt);
+        // Keep full horizontal & vertical framing without distortion on any mobile aspect ratio
+        const requiredZoom = (7.45 / Math.max(aspect, 0.52)) / baseDist;
+        const clampedZoom = Math.min(Math.max(requiredZoom, 0.92), 1.92);
+        camera.position.set(0, yHeight * clampedZoom, zTilt * clampedZoom);
+        camera.lookAt(0, 0.15, 0);
+      }
       camera.updateProjectionMatrix();
       renderer.setSize(w, h, false);
     };
@@ -379,12 +381,16 @@ const DiceTray3DInner: React.FC<DiceTray3DProps> = ({
     roomEnv.dispose();
     pmremGenerator.dispose();
 
-    // Warm Monte-Carlo casino overhead lamp + emerald felt bounce + brass rim light
+    // Warm overhead lamp + emerald felt bounce + gold rim light
     const hemiLight = new THREE.HemisphereLight('#FFF3DC', '#0A291B', 0.72);
     scene.add(hemiLight);
 
     const keyLight = new THREE.DirectionalLight('#FFEAD0', 2.25);
-    keyLight.position.set(3.2, 8.2, 3.4);
+    if (faceToFace) {
+      keyLight.position.set(1.2, 9.0, 1.2);
+    } else {
+      keyLight.position.set(3.2, 8.2, 3.4);
+    }
     keyLight.castShadow = !isSoftwareGl;
     keyLight.shadow.mapSize.set(1024, 1024);
     keyLight.shadow.camera.near = 2;
@@ -398,11 +404,11 @@ const DiceTray3DInner: React.FC<DiceTray3DProps> = ({
     keyLight.shadow.normalBias = 0.02;
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight('#E6B84C', 0.65);
+    const rimLight = new THREE.DirectionalLight('#B5882C', 0.55);
     rimLight.position.set(-4.0, 3.6, -3.2);
     scene.add(rimLight);
 
-    // Seamless matte casino green baize felt tabletop
+    // Seamless matte emerald baize tabletop
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
     const { colorTex: padColorTex, bumpTex: padBumpTex } =
       createCasinoBaizeTextures(maxAniso);
@@ -412,7 +418,7 @@ const DiceTray3DInner: React.FC<DiceTray3DProps> = ({
       map: padColorTex,
       bumpMap: padBumpTex,
       bumpScale: 0.014,
-      roughness: 0.92,
+      roughness: 0.94,
       metalness: 0.02,
     });
     const floorMesh = new THREE.Mesh(floorGeo, floorMat);
@@ -420,14 +426,14 @@ const DiceTray3DInner: React.FC<DiceTray3DProps> = ({
     floorMesh.receiveShadow = true;
     scene.add(floorMesh);
 
-    // Flush inlaid brushed-brass casino arena ring
-    const arenaRingGeo = new THREE.RingGeometry(2.16, 2.21, 72);
+    // Flush inlaid brushed-brass arena ring
+    const arenaRingGeo = new THREE.RingGeometry(2.16, 2.2, 72);
     const arenaRingMat = new THREE.MeshStandardMaterial({
-      color: '#E6B84C',
-      roughness: 0.28,
-      metalness: 0.75,
+      color: '#A67B24',
+      roughness: 0.32,
+      metalness: 0.72,
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.48,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
@@ -437,7 +443,7 @@ const DiceTray3DInner: React.FC<DiceTray3DProps> = ({
     arenaRing.position.y = 0.006;
     scene.add(arenaRing);
 
-    // Original Pearl Ivory Dice + Poker-Green 3 & Ink Pips
+    // Pearl Ivory Dice + Poker-Green 3 & Ink Pips
     const dieBodyGeo = new RoundedBoxGeometry(DIE_SIZE, DIE_SIZE, DIE_SIZE, 5, 0.155);
     const pipGeo = new THREE.SphereGeometry(0.09, 18, 12);
     pipGeo.scale(1, 1, 0.28);
@@ -462,10 +468,10 @@ const DiceTray3DInner: React.FC<DiceTray3DProps> = ({
     });
 
     const accentPipMat = new THREE.MeshPhysicalMaterial({
-      color: '#0B5D2A',
-      emissive: '#042611',
-      emissiveIntensity: 0.18,
-      roughness: 0.38,
+      color: '#08451F',
+      emissive: '#031C0C',
+      emissiveIntensity: 0.14,
+      roughness: 0.4,
       metalness: 0.0,
       clearcoat: 0.22,
       clearcoatRoughness: 0.3,
@@ -645,15 +651,22 @@ const DiceTray3DInner: React.FC<DiceTray3DProps> = ({
       shadowMat.opacity = 0.58 * (1 - heightRatio * 0.58);
     }
 
+    function isHiddenOrPaused() {
+      return stateRef.current.paused || document.visibilityState === 'hidden';
+    }
+
     function renderOnce() {
-      if (disposed) return;
+      if (disposed || isHiddenOrPaused()) return;
       if (renderBusy) {
         renderDirty = true;
         return;
       }
       renderBusy = true;
       frameId = requestAnimationFrame(() => {
-        if (disposed) return;
+        if (disposed || isHiddenOrPaused()) {
+          renderBusy = false;
+          return;
+        }
         renderDirty = false;
         syncSizeIfNeeded();
         renderer.render(scene, camera);
@@ -670,6 +683,13 @@ const DiceTray3DInner: React.FC<DiceTray3DProps> = ({
 
     function tickAnimation() {
       if (disposed) return;
+      if (isHiddenOrPaused()) {
+        // Snap cleanly to final dice orientation without burning GPU while hidden
+        updateDieFrame(die1, shadow1, shadowMat1, animStates[0], ROLL_DURATION);
+        updateDieFrame(die2, shadow2, shadowMat2, animStates[1], ROLL_DURATION);
+        stateRef.current.animating = false;
+        return;
+      }
       const now = performance.now();
       const dt = Math.min((now - lastTimestamp) / 1000, 0.08);
       lastTimestamp = now;
@@ -738,9 +758,10 @@ const DiceTray3DInner: React.FC<DiceTray3DProps> = ({
     };
 
     stateRef.current.triggerRoll = startRollAnimation;
+    stateRef.current.redraw = renderOnce;
 
     const handleViewportResize = () => {
-      if (disposed) return;
+      if (disposed || isHiddenOrPaused()) return;
       syncSizeIfNeeded();
       if (!stateRef.current.animating) {
         if (!isSoftwareGl) {
@@ -751,17 +772,38 @@ const DiceTray3DInner: React.FC<DiceTray3DProps> = ({
       }
     };
 
+    const handleVisibilityChange = () => {
+      if (disposed) return;
+      if (document.visibilityState === 'hidden') {
+        cancelAnimationFrame(frameId);
+        clearTimeout(frameId);
+      } else if (!stateRef.current.paused) {
+        syncSizeIfNeeded();
+        renderOnce();
+      }
+    };
+
     const resizeObserver = new ResizeObserver(handleViewportResize);
     resizeObserver.observe(container);
     window.addEventListener('resize', handleViewportResize);
     window.addEventListener('orientationchange', handleViewportResize);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
+    let contextLostTimer: number | null = null;
     const onContextLost = (e: Event) => {
       e.preventDefault();
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
+      contextLostTimer = window.setTimeout(() => {
+        if (!disposed) setWebglError(true);
+      }, 2500);
     };
     const onContextRestored = () => {
+      if (contextLostTimer !== null) {
+        window.clearTimeout(contextLostTimer);
+        contextLostTimer = null;
+      }
+      setWebglError(false);
       syncSizeIfNeeded();
       renderOnce();
     };
@@ -773,11 +815,16 @@ const DiceTray3DInner: React.FC<DiceTray3DProps> = ({
     return () => {
       disposed = true;
       stateRef.current.triggerRoll = null;
+      stateRef.current.redraw = null;
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
+      if (contextLostTimer !== null) {
+        window.clearTimeout(contextLostTimer);
+      }
       resizeObserver.disconnect();
       window.removeEventListener('resize', handleViewportResize);
       window.removeEventListener('orientationchange', handleViewportResize);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
 
@@ -801,7 +848,13 @@ const DiceTray3DInner: React.FC<DiceTray3DProps> = ({
       shadowMat2.dispose();
       renderer.dispose();
     };
-  }, [compact]);
+  }, [compact, faceToFace]);
+
+  useEffect(() => {
+    if (!paused) {
+      stateRef.current.redraw?.();
+    }
+  }, [paused]);
 
   useEffect(() => {
     if (rollTrigger !== stateRef.current.lastProcessedTrigger) {
@@ -823,25 +876,23 @@ const DiceTray3DInner: React.FC<DiceTray3DProps> = ({
 
   const impactRingClass =
     impactTone === 'chug'
-      ? 'ring-2 ring-[#F87171]/80'
+      ? 'ring-2 ring-[#E05A5A]/80'
       : impactTone === 'gold'
-      ? 'ring-2 ring-[#E6B84C]/80'
+      ? 'ring-2 ring-[#B5882C]/80'
       : impactTone === 'emerald'
-      ? 'ring-2 ring-[#6EE7B7]/70'
-      : 'ring-1 ring-[#E6B84C]/22';
+      ? 'ring-2 ring-[#4EC592]/75'
+      : 'ring-1 ring-[#B5882C]/24';
 
   const impactOverlayClass =
     impactTone === 'chug'
-      ? 'bg-[radial-gradient(circle_at_center,rgba(248,113,113,0.08)_22%,rgba(239,68,68,0.45)_100%)]'
+      ? 'bg-[#E05A5A]/18'
       : impactTone === 'gold'
-      ? 'bg-[radial-gradient(circle_at_center,rgba(230,184,76,0.1)_24%,rgba(230,184,76,0.42)_100%)]'
-      : 'bg-[radial-gradient(circle_at_center,rgba(110,231,183,0.08)_24%,rgba(52,211,153,0.34)_100%)]';
+      ? 'bg-[#B5882C]/18'
+      : 'bg-[#4EC592]/15';
 
   return (
     <div
-      className={`relative w-full flex-1 shrink-0 overflow-hidden rounded-3xl bg-[#082015] shadow-[0_16px_44px_rgba(0,0,0,0.52)] transition-shadow duration-300 ${impactRingClass} ${
-        impactTone === 'chug' ? 'animate-impact-shake' : ''
-      } ${
+      className={`relative w-full flex-1 shrink-0 overflow-hidden rounded-2xl bg-[#05160E] shadow-[0_14px_34px_rgba(0,0,0,0.48)] transition-shadow duration-300 ${impactRingClass} ${
         compact
           ? 'min-h-[180px] sm:min-h-[240px]'
           : 'min-h-[220px] sm:min-h-[340px]'
@@ -870,7 +921,7 @@ const DiceTray3DInner: React.FC<DiceTray3DProps> = ({
         <div
           key={impactKey}
           aria-hidden="true"
-          className={`pointer-events-none absolute inset-0 rounded-3xl animate-impact-flash ${impactOverlayClass}`}
+          className={`pointer-events-none absolute inset-0 rounded-2xl animate-impact-flash ${impactOverlayClass}`}
         />
       )}
 
@@ -879,16 +930,16 @@ const DiceTray3DInner: React.FC<DiceTray3DProps> = ({
           {faceToFace && (
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute top-2.5 right-2.5 inline-flex rotate-180 items-center rounded-lg bg-[#06140E]/78 px-2 py-1 ring-1 ring-[#E6B84C]/20"
+              className="pointer-events-none absolute top-2.5 left-2.5 inline-flex rotate-180 items-center rounded-md bg-[#040D09]/68 backdrop-blur-xl backdrop-saturate-150 px-2 py-1 ring-1 ring-[#B5882C]/28 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]"
             >
-              <span className="font-mono text-[11px] font-semibold leading-none text-[#E6B84C] tabular-nums">
+              <span className="font-mono text-[11px] font-semibold leading-none text-[#B5882C] tabular-nums">
                 {dice[0]} + {dice[1]} = {dice[0] + dice[1]}
               </span>
             </div>
           )}
 
-          <div className="pointer-events-none absolute bottom-2.5 left-2.5 inline-flex items-center rounded-lg bg-[#06140E]/78 px-2 py-1 ring-1 ring-[#E6B84C]/20">
-            <span className="font-mono text-[11px] font-semibold leading-none text-[#E6B84C] tabular-nums">
+          <div className="pointer-events-none absolute bottom-2.5 right-2.5 inline-flex items-center rounded-md bg-[#040D09]/68 backdrop-blur-xl backdrop-saturate-150 px-2 py-1 ring-1 ring-[#B5882C]/28 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]">
+            <span className="font-mono text-[11px] font-semibold leading-none text-[#B5882C] tabular-nums">
               {dice[0]} + {dice[1]} = {dice[0] + dice[1]}
             </span>
           </div>
@@ -896,14 +947,24 @@ const DiceTray3DInner: React.FC<DiceTray3DProps> = ({
       )}
 
       {!isRolling && canRoll && showTapHint && (
-        <span className="pointer-events-none absolute bottom-2.5 right-3 text-[11px] font-medium text-[#B8D1C2]/80 animate-verdict-enter">
-          Toucher pour lancer
-        </span>
+        <>
+          {faceToFace && (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute top-2.5 right-3 rotate-180 text-[11px] font-medium text-[#9EB8AA] animate-tap-blink"
+            >
+              Toucher pour lancer
+            </span>
+          )}
+          <span className="pointer-events-none absolute bottom-2.5 left-3 text-[11px] font-medium text-[#9EB8AA] animate-tap-blink">
+            Toucher pour lancer
+          </span>
+        </>
       )}
 
       {webglError && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0C2319] p-6 text-center">
-          <p className="font-mono text-4xl font-bold text-[#F8F4E8] tabular-nums">
+        <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#081912] p-6 text-center">
+          <p className="font-mono text-4xl font-bold text-[#F3EFE4] tabular-nums">
             {dice[0]} · {dice[1]}
           </p>
         </div>

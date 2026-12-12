@@ -6,7 +6,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BarChart3, BookOpen, Dices, FlipVertical2, RotateCcw, Users } from 'lucide-react';
 import {
-  CustomPartyRule,
   DEFAULT_HOUSE_RULES,
   DEFAULT_PLAYER_NAMES,
   GamePhase,
@@ -23,10 +22,12 @@ import {
   savePersistedState,
 } from './game/trimanEngine';
 import {
+  playChugChime,
   playDiceRollSound,
   playDoubleChime,
   playPassTurnSound,
   playTrimanChime,
+  triggerTapHaptic,
 } from './utils/sound';
 import { AppLogo } from './components/AppLogo';
 import { SetupScreen } from './components/SetupScreen';
@@ -34,7 +35,12 @@ import { GameTable, preloadDiceTray } from './components/GameTable';
 import { PlayersPanel } from './components/PlayersPanel';
 import { RulesPanel } from './components/RulesPanel';
 import { StatsPanel } from './components/StatsPanel';
-import { MobilePWAInstallPopup, OfflineIndicator, PWAInstallButton } from './components/PWAControls';
+import {
+  MobilePWAInstallPopup,
+  OfflineIndicator,
+  PWAInstallButton,
+  PWAUpdateToast,
+} from './components/PWAControls';
 import { useWakeLock } from './hooks/useWakeLock';
 
 type MobileTab = 'table' | 'players' | 'rules' | 'stats';
@@ -59,9 +65,6 @@ export default function App() {
   );
   const [history, setHistory] = useState<RollHistoryEntry[]>(
     initial.current?.history ?? []
-  );
-  const [customRules, setCustomRules] = useState<CustomPartyRule[]>(
-    initial.current?.customRules ?? []
   );
   const [houseRules, setHouseRules] = useState<HouseRules>(
     initial.current?.houseRules ?? DEFAULT_HOUSE_RULES
@@ -95,10 +98,9 @@ export default function App() {
       round,
       lastDice: dice,
       history: history.slice(0, 50),
-      customRules,
       houseRules,
     });
-  }, [phase, players, currentPlayerIndex, trimanId, round, dice, history, customRules, houseRules]);
+  }, [phase, players, currentPlayerIndex, trimanId, round, dice, history, houseRules]);
 
   // Clean up pending roll timers on unmount
   useEffect(() => {
@@ -200,22 +202,19 @@ export default function App() {
       const nextRound = round + 1;
       setRound(nextRound);
 
-      // Play contextual sound feedback
+      // Play contextual sound & score haptic feedback
+      const hasChug = evaluation.effects.some(
+        (e) => e.type === 'triman_chug' || e.type === 'roller_chug'
+      );
       const hasTriman = evaluation.effects.some(
-        (e) =>
-          e.type === 'triman_drink' ||
-          e.type === 'triman_free' ||
-          e.type === 'triman_chug'
+        (e) => e.type === 'triman_drink' || e.type === 'triman_free'
       );
       const hasCelebration = evaluation.effects.some(
-        (e) =>
-          e.type === 'double' ||
-          e.type === 'everyone' ||
-          e.type === 'triman_chug' ||
-          e.type === 'roller_chug' ||
-          e.type === 'fingers'
+        (e) => e.type === 'double' || e.type === 'everyone' || e.type === 'fingers'
       );
-      if (hasCelebration) {
+      if (hasChug) {
+        playChugChime(houseRules.soundEnabled);
+      } else if (hasCelebration) {
         playDoubleChime(houseRules.soundEnabled);
       } else if (hasTriman) {
         playTrimanChime(houseRules.soundEnabled);
@@ -408,18 +407,6 @@ export default function App() {
     setPendingSlowestPrompt(null);
   };
 
-  const handleAddCustomRule = (text: string, authorName: string) => {
-    setCustomRules((prev) => [
-      {
-        id: `r_${Date.now().toString(36)}`,
-        text,
-        authorName,
-        createdAt: Date.now(),
-      },
-      ...prev,
-    ]);
-  };
-
   const handleResetScores = () => {
     setPlayers((prev) =>
       prev.map((p) => ({
@@ -440,6 +427,7 @@ export default function App() {
     return (
       <>
         <OfflineIndicator />
+        <PWAUpdateToast />
         <SetupScreen
           players={players}
           onChangePlayers={setPlayers}
@@ -451,12 +439,13 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-dvh lg:h-dvh text-[#F8F4E8] flex flex-col">
+    <div className="min-h-dvh lg:h-dvh text-[#F3EFE4] flex flex-col">
       <OfflineIndicator />
+      <PWAUpdateToast />
       <MobilePWAInstallPopup hasBottomNav />
 
-      {/* Casino Lounge Header with Face-to-Face toggle & Dynamic Island safe area */}
-      <header className="sticky top-0 z-30 shrink-0 bg-[#071610]/95 pt-safe px-safe backdrop-blur-md">
+      {/* Liquid Glass Deep Emerald Header */}
+      <header className="sticky top-0 z-30 shrink-0 bg-[#040F0A]/74 pt-safe px-safe backdrop-blur-2xl backdrop-saturate-150 border-b border-white/[0.08] shadow-[inset_0_-1px_0_rgba(181,136,44,0.08)]">
         <div className="mx-auto flex h-12 sm:h-14 max-w-6xl items-center justify-between gap-2 px-3 sm:px-6">
           <button
             type="button"
@@ -464,8 +453,8 @@ export default function App() {
             aria-label="Triman — Table de jeu"
             className="flex items-center gap-2 whitespace-nowrap shrink-0 text-left"
           >
-            <AppLogo size="sm" />
-            <span className="hidden min-[375px]:inline font-display text-base sm:text-lg font-extrabold tracking-tight text-[#F8F4E8]">
+            <AppLogo size="md" />
+            <span className="hidden min-[375px]:inline font-display text-base sm:text-lg font-extrabold tracking-tight text-[#F3EFE4]">
               Triman
             </span>
           </button>
@@ -476,14 +465,15 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
+                triggerTapHaptic(houseRules.soundEnabled);
                 setFaceToFace((v) => !v);
                 setMobileTab('table');
               }}
               aria-pressed={faceToFace}
-              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl px-2.5 sm:px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 sm:px-3 text-xs font-semibold transition-all active:scale-[0.97] whitespace-nowrap shrink-0 ${
                 faceToFace
-                  ? 'bg-[#E6B84C] text-[#071610]'
-                  : 'bg-[#0E291D] text-[#D3E2D9] ring-1 ring-[#E6B84C]/15 hover:bg-[#143928]'
+                  ? 'bg-[#B5882C] text-[#040F0A]'
+                  : 'bg-white/[0.05] text-[#F3EFE4] ring-1 ring-white/[0.09] hover:bg-white/[0.1]'
               }`}
             >
               <FlipVertical2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -494,7 +484,7 @@ export default function App() {
               type="button"
               onClick={handleBackToSetup}
               aria-label="Nouvelle partie"
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[#0E291D] px-2.5 sm:px-3 text-xs font-semibold text-[#D3E2D9] ring-1 ring-[#E6B84C]/15 hover:bg-[#143928] transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-white/[0.05] px-2.5 sm:px-3 text-xs font-semibold text-[#F3EFE4] ring-1 ring-white/[0.09] hover:bg-white/[0.1] active:scale-[0.97] transition-all whitespace-nowrap shrink-0"
             >
               <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span className="hidden sm:inline">Nouvelle</span>
@@ -504,7 +494,7 @@ export default function App() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto w-full max-w-6xl flex-1 min-h-0 flex flex-col pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] pt-2 pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))] sm:pl-[max(1.5rem,env(safe-area-inset-left,0px))] sm:pr-[max(1.5rem,env(safe-area-inset-right,0px))] sm:pt-3 lg:py-4 lg:pb-5">
+      <main className="mx-auto w-full max-w-6xl flex-1 min-h-0 flex flex-col pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] pt-2.5 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] sm:pl-[max(1.5rem,env(safe-area-inset-left,0px))] sm:pr-[max(1.5rem,env(safe-area-inset-right,0px))] sm:pt-3.5 lg:py-5 lg:pb-6">
         <div className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-12 lg:gap-6">
           {/* Dominant Game Table Column */}
           <div
@@ -526,7 +516,8 @@ export default function App() {
               lastEvaluation={lastEvaluation}
               pendingDistributeSips={pendingDistributeSips}
               pendingSlowestPrompt={pendingSlowestPrompt}
-              customRules={customRules}
+              hiddenOnMobile={mobileTab !== 'table'}
+              soundEnabled={houseRules.soundEnabled}
               onRollVirtual={handleRollVirtual}
               onConfirmDistribution={handleConfirmDistribution}
               onPickSlowest={handlePickSlowest}
@@ -534,14 +525,14 @@ export default function App() {
             />
           </div>
 
-          {/* Right Panel (Desktop) / Tab Views (Mobile) — frosted velvet emerald */}
+          {/* Right Panel (Desktop) / Tab Views (Mobile) */}
           <aside
-            className={`lg:col-span-5 lg:max-h-full lg:overflow-y-auto rounded-3xl casino-card ring-1 ring-[#E6B84C]/20 p-4 sm:p-5 ${
+            className={`lg:col-span-5 lg:max-h-full lg:overflow-y-auto rounded-2xl glass-surface ring-1 ring-[#B5882C]/16 p-4 sm:p-5 ${
               mobileTab === 'table' ? 'hidden lg:block' : 'block animate-verdict-enter'
             }`}
           >
-            {/* Single desktop tab switcher */}
-            <div className="hidden lg:grid grid-cols-3 gap-1 rounded-2xl bg-[#081912] p-1 mb-4">
+            {/* Single desktop segmented tab switcher */}
+            <div className="hidden lg:grid grid-cols-3 gap-1 rounded-xl bg-[#040D09]/75 ring-1 ring-white/[0.06] p-1 mb-4">
               {(
                 [
                   { id: 'players', label: 'Joueurs' },
@@ -552,11 +543,14 @@ export default function App() {
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setDesktopSideTab(tab.id)}
-                  className={`min-h-[36px] rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
+                  onClick={() => {
+                    triggerTapHaptic(houseRules.soundEnabled);
+                    setDesktopSideTab(tab.id);
+                  }}
+                  className={`min-h-[34px] rounded-lg text-xs font-semibold transition-all whitespace-nowrap ${
                     desktopSideTab === tab.id
-                      ? 'bg-[#16803C] text-white'
-                      : 'text-[#89A896] hover:text-[#F8F4E8]'
+                      ? 'bg-[#B5882C]/16 text-[#B5882C] ring-1 ring-[#B5882C]/28'
+                      : 'text-[#9AB5A6] hover:text-[#F3EFE4]'
                   }`}
                 >
                   {tab.label}
@@ -615,14 +609,8 @@ export default function App() {
             >
               <RulesPanel
                 houseRules={houseRules}
-                customRules={customRules}
-                currentRollerName={currentPlayer?.name ?? 'Table'}
                 onUpdateHouseRules={(patch) =>
                   setHouseRules((prev) => ({ ...prev, ...patch }))
-                }
-                onAddCustomRule={handleAddCustomRule}
-                onRemoveCustomRule={(id) =>
-                  setCustomRules((prev) => prev.filter((r) => r.id !== id))
                 }
               />
             </div>
@@ -648,11 +636,11 @@ export default function App() {
         </div>
       </main>
 
-      {/* Floating Frosted-Glass Mobile Casino Dock */}
+      {/* Low-Profile Architectural Mobile Dock */}
       <div className="fixed inset-x-0 bottom-[calc(0.5rem+env(safe-area-inset-bottom,0px))] z-40 lg:hidden pointer-events-none pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))]">
         <nav
           aria-label="Navigation"
-          className="pointer-events-auto mx-auto w-full max-w-md rounded-[22px] bg-[#0A2016]/90 backdrop-blur-xl ring-1 ring-[#E6B84C]/24 shadow-[0_16px_40px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(230,184,76,0.16)] p-1.5"
+          className="pointer-events-auto mx-auto w-full max-w-md rounded-2xl glass-dock ring-1 ring-[#B5882C]/20 p-1"
         >
           <div className="grid grid-cols-4 gap-1">
             {(
@@ -668,14 +656,17 @@ export default function App() {
                 <button
                   key={id}
                   type="button"
-                  onClick={() => setMobileTab(id)}
-                  className={`flex min-h-[46px] flex-col items-center justify-center gap-0.5 rounded-2xl transition-all active:scale-[0.96] ${
+                  onClick={() => {
+                    triggerTapHaptic(houseRules.soundEnabled);
+                    setMobileTab(id);
+                  }}
+                  className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl transition-all active:scale-[0.96] ${
                     active
-                      ? 'bg-[#E6B84C]/16 text-[#E6B84C] ring-1 ring-[#E6B84C]/30'
-                      : 'text-[#84A492] hover:text-[#F8F4E8]'
+                      ? 'bg-[#B5882C]/16 text-[#B5882C] ring-1 ring-[#B5882C]/26'
+                      : 'text-[#9AB5A6] hover:text-[#F3EFE4]'
                   }`}
                 >
-                  <Icon className="h-[19px] w-[19px]" aria-hidden="true" />
+                  <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
                   <span className="text-[10px] font-semibold leading-none tracking-tight">
                     {label}
                   </span>

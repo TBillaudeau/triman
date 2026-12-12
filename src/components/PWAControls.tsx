@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Download, MoreVertical, Share, WifiOff, X } from 'lucide-react';
+import { Download, MoreVertical, RefreshCw, Share, WifiOff, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import { applyPWAUpdate, dismissPWAUpdate, subscribePWAUpdate } from '../utils/pwaUpdate';
 import { AppLogo } from './AppLogo';
 
 const POPUP_DISMISSED_KEY = 'triman_pwa_popup_dismissed_v1';
@@ -22,24 +23,24 @@ const InstallGuideModal: React.FC<InstallGuideModalProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/65 backdrop-blur-sm pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] pt-[max(0.75rem,env(safe-area-inset-top,0px))] pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] overflow-y-auto"
+      className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-md pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] pt-[max(0.75rem,env(safe-area-inset-top,0px))] pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="pwa-guide-title"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-sm max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-3xl casino-card p-5 text-[#F8F4E8] ring-1 ring-[#E6B84C]/30 animate-sheet-up"
+        className="w-full max-w-sm max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl glass-surface p-5 text-[#F3EFE4] ring-1 ring-[#B5882C]/28 animate-sheet-up"
         onClick={(e) => e.stopPropagation()}
       >
         <div
           aria-hidden="true"
-          className="mx-auto mb-3 h-1 w-10 rounded-full bg-[#E6B84C]/30 sm:hidden"
+          className="mx-auto mb-3 h-1 w-9 rounded-full bg-white/20 sm:hidden"
         />
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <AppLogo size="sm" />
-            <h3 id="pwa-guide-title" className="font-display text-base font-bold text-[#F8F4E8]">
+            <h3 id="pwa-guide-title" className="font-display text-base font-bold text-[#F3EFE4]">
               Installer Triman
             </h3>
           </div>
@@ -47,40 +48,40 @@ const InstallGuideModal: React.FC<InstallGuideModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Fermer"
-            className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl text-[#9AB5A6] hover:bg-white/6 hover:text-white transition-colors"
+            className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-lg text-[#9AB5A6] hover:bg-white/[0.08] hover:text-[#F3EFE4] transition-colors"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {isIOS ? (
-          <p className="mt-3 text-sm text-[#D3E2D9] leading-relaxed">
+          <p className="mt-3 text-sm text-[#D6E5DD] leading-relaxed">
             1. Appuie sur{' '}
-            <strong className="text-white inline-flex items-center gap-1">
-              Partager <Share className="h-3.5 w-3.5 inline text-[#E6B84C]" />
+            <strong className="text-[#F3EFE4] inline-flex items-center gap-1">
+              Partager <Share className="h-3.5 w-3.5 inline text-[#B5882C]" />
             </strong>{' '}
             en bas de Safari.
             <br />
-            2. Touche <strong className="text-white">Sur l’écran d’accueil</strong> puis{' '}
-            <strong className="text-white">Ajouter</strong>.
+            2. Touche <strong className="text-[#F3EFE4]">Sur l’écran d’accueil</strong> puis{' '}
+            <strong className="text-[#F3EFE4]">Ajouter</strong>.
           </p>
         ) : (
-          <p className="mt-3 text-sm text-[#D3E2D9] leading-relaxed">
+          <p className="mt-3 text-sm text-[#D6E5DD] leading-relaxed">
             1. Ouvre le menu{' '}
-            <strong className="text-white inline-flex items-center gap-0.5">
-              <MoreVertical className="h-3.5 w-3.5 inline text-[#E6B84C]" /> du navigateur
+            <strong className="text-[#F3EFE4] inline-flex items-center gap-0.5">
+              <MoreVertical className="h-3.5 w-3.5 inline text-[#B5882C]" /> du navigateur
             </strong>
             .
             <br />
-            2. Touche <strong className="text-white">Installer l’application</strong> ou{' '}
-            <strong className="text-white">Ajouter à l’écran d’accueil</strong>.
+            2. Touche <strong className="text-[#F3EFE4]">Installer l’application</strong> ou{' '}
+            <strong className="text-[#F3EFE4]">Ajouter à l’écran d’accueil</strong>.
           </p>
         )}
 
         <button
           type="button"
           onClick={onConfirm}
-          className="mt-4 w-full min-h-[46px] rounded-2xl bg-[#E6B84C] text-sm font-extrabold text-[#071610] hover:bg-[#F1C965] active:scale-[0.98] transition-all"
+          className="mt-4 w-full min-h-[44px] rounded-xl bg-[#B5882C] text-sm font-extrabold text-[#040F0A] hover:bg-[#C69838] active:scale-[0.98] transition-all"
         >
           Compris
         </button>
@@ -111,7 +112,7 @@ export const PWAInstallButton: React.FC = () => {
       <button
         type="button"
         onClick={handleClick}
-        className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-xl bg-[#E6B84C]/14 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-[#E6B84C] ring-1 ring-[#E6B84C]/25 transition-colors hover:bg-[#E6B84C]/22 whitespace-nowrap shrink-0"
+        className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg bg-[#B5882C]/14 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-[#B5882C] ring-1 ring-[#B5882C]/30 transition-all hover:bg-[#B5882C]/22 active:scale-[0.97] whitespace-nowrap shrink-0"
       >
         <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
         <span>Installer</span>
@@ -191,16 +192,16 @@ export const MobilePWAInstallPopup: React.FC<MobilePWAInstallPopupProps> = ({
           aria-label="Installer l’application"
           className={`fixed inset-x-0 z-50 lg:hidden pointer-events-none pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] ${
             hasBottomNav
-              ? 'bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))]'
+              ? 'bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))]'
               : 'bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))]'
           }`}
         >
-          <div className="pointer-events-auto mx-auto w-full max-w-md rounded-3xl bg-[#0B2218]/94 p-3 sm:p-3.5 text-[#F8F4E8] ring-1 ring-[#E6B84C]/35 shadow-[0_20px_50px_rgba(0,0,0,0.7),inset_0_1px_0_rgba(230,184,76,0.18)] backdrop-blur-xl animate-sheet-up">
-            <div className="flex items-center gap-2 sm:gap-3">
+          <div className="pointer-events-auto mx-auto w-full max-w-md rounded-2xl glass-dock p-3 text-[#F3EFE4] ring-1 ring-[#B5882C]/24 animate-sheet-up">
+            <div className="flex items-center gap-2.5">
               <AppLogo size="sm" />
 
               <div className="min-w-0 flex-1">
-                <p className="font-display text-sm font-bold leading-tight text-[#F8F4E8] truncate">
+                <p className="font-display text-sm font-bold leading-tight text-[#F3EFE4] truncate">
                   Installer Triman
                 </p>
                 <p className="mt-0.5 text-[11px] sm:text-xs text-[#9AB5A6] truncate">
@@ -211,7 +212,7 @@ export const MobilePWAInstallPopup: React.FC<MobilePWAInstallPopupProps> = ({
               <button
                 type="button"
                 onClick={handleInstallClick}
-                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl bg-[#E6B84C] px-2.5 sm:px-3 text-xs font-extrabold text-[#071610] transition-all hover:bg-[#F1C965] active:scale-[0.97] whitespace-nowrap shrink-0"
+                className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg bg-[#B5882C] px-2.5 sm:px-3 text-xs font-extrabold text-[#040F0A] transition-all hover:bg-[#C69838] active:scale-[0.97] whitespace-nowrap shrink-0"
               >
                 <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>Installer</span>
@@ -221,7 +222,7 @@ export const MobilePWAInstallPopup: React.FC<MobilePWAInstallPopupProps> = ({
                 type="button"
                 onClick={handleDismiss}
                 aria-label="Fermer la proposition d’installation"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[#89A896] transition-colors hover:bg-white/8 hover:text-[#F8F4E8]"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[#9AB5A6] transition-colors hover:bg-white/[0.08] hover:text-[#F3EFE4]"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -250,10 +251,47 @@ export const OfflineIndicator: React.FC = () => {
   return createPortal(
     <div
       role="status"
-      className="fixed top-[calc(3.5rem+env(safe-area-inset-top,0px))] left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 rounded-xl bg-[#0F2C1F] px-3 py-1.5 text-xs font-medium text-[#E6B84C] ring-1 ring-[#E6B84C]/25 shadow-xl whitespace-nowrap"
+      className="fixed top-[calc(3.5rem+env(safe-area-inset-top,0px))] left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 rounded-lg glass-dock px-3 py-1.5 text-xs font-medium text-[#B5882C] ring-1 ring-[#B5882C]/30 whitespace-nowrap"
     >
       <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       <span>Hors-ligne</span>
+    </div>,
+    document.body
+  );
+};
+
+export const PWAUpdateToast: React.FC = () => {
+  const [updateReady, setUpdateReady] = useState(false);
+
+  useEffect(() => subscribePWAUpdate(setUpdateReady), []);
+
+  if (!updateReady || typeof document === 'undefined') return null;
+
+  return createPortal(
+    <div
+      role="status"
+      aria-live="polite"
+      className="fixed top-[calc(3.5rem+env(safe-area-inset-top,0px))] inset-x-0 z-[60] pointer-events-none flex justify-center pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))]"
+    >
+      <div className="pointer-events-auto inline-flex items-center gap-2.5 rounded-xl glass-dock px-3 py-2 text-xs text-[#F3EFE4] ring-1 ring-[#B5882C]/35 animate-verdict-enter">
+        <span className="font-medium whitespace-nowrap">Mise à jour prête</span>
+        <button
+          type="button"
+          onClick={() => void applyPWAUpdate()}
+          className="inline-flex min-h-[30px] items-center gap-1 rounded-lg bg-[#B5882C] px-2.5 text-xs font-extrabold text-[#040F0A] hover:bg-[#C69838] active:scale-[0.97] transition-all whitespace-nowrap"
+        >
+          <RefreshCw className="h-3 w-3 shrink-0" aria-hidden="true" />
+          <span>Actualiser</span>
+        </button>
+        <button
+          type="button"
+          onClick={dismissPWAUpdate}
+          aria-label="Fermer"
+          className="flex h-7 w-7 items-center justify-center rounded-lg text-[#9AB5A6] hover:bg-white/[0.08] hover:text-[#F3EFE4] transition-colors"
+        >
+          <X className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      </div>
     </div>,
     document.body
   );

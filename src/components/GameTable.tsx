@@ -1,20 +1,20 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Check,
   Crown,
   Hand,
   Minus,
   Plus,
-  ScrollText,
 } from 'lucide-react';
 import {
-  CustomPartyRule,
   GamePhase,
   Player,
   RollEffect,
   RollEvaluation,
 } from '../game/trimanEngine';
 import type { ImpactTone } from './DiceTray3D';
+import { triggerTapHaptic } from '../utils/sound';
 
 const loadDiceTray = () => import('./DiceTray3D');
 const DiceTray3D = lazy(loadDiceTray);
@@ -25,7 +25,7 @@ export const preloadDiceTray = () => {
 
 const DiceTrayFallback: React.FC<{ compact?: boolean }> = ({ compact = false }) => (
   <div
-    className={`w-full flex-1 shrink-0 rounded-3xl bg-[#082015] ring-1 ring-[#E6B84C]/22 shadow-[0_16px_44px_rgba(0,0,0,0.52)] ${
+    className={`w-full flex-1 shrink-0 rounded-2xl bg-[#05160E] ring-1 ring-[#B5882C]/22 shadow-[0_18px_46px_rgba(0,0,0,0.48)] ${
       compact ? 'min-h-[180px] sm:min-h-[240px]' : 'min-h-[220px] sm:min-h-[340px]'
     }`}
   />
@@ -45,7 +45,8 @@ interface GameTableProps {
   lastEvaluation: RollEvaluation | null;
   pendingDistributeSips: number;
   pendingSlowestPrompt: string | null;
-  customRules: CustomPartyRule[];
+  hiddenOnMobile?: boolean;
+  soundEnabled?: boolean;
   onRollVirtual: () => void;
   onConfirmDistribution: (allocations: Record<string, number>) => void;
   onPickSlowest: (playerId: string) => void;
@@ -66,7 +67,8 @@ export const GameTable: React.FC<GameTableProps> = ({
   lastEvaluation,
   pendingDistributeSips,
   pendingSlowestPrompt,
-  customRules,
+  hiddenOnMobile = false,
+  soundEnabled = true,
   onRollVirtual,
   onConfirmDistribution,
   onPickSlowest,
@@ -138,6 +140,7 @@ export const GameTable: React.FC<GameTableProps> = ({
   const remainingSips = Math.max(0, pendingDistributeSips - assignedSips);
 
   const adjustAllocation = (playerId: string, delta: number) => {
+    triggerTapHaptic(soundEnabled);
     setAllocations((prev) => {
       const current = prev[playerId] ?? 0;
       const nextVal = current + delta;
@@ -152,7 +155,7 @@ export const GameTable: React.FC<GameTableProps> = ({
       if (lastPickEffect) {
         return (
           <div className="space-y-0.5">
-            <p className={`font-display font-bold text-[#F8F4E8] ${compact ? 'text-sm' : 'text-base sm:text-lg'}`}>
+            <p className={`font-display font-bold text-[#F3EFE4] ${compact ? 'text-sm' : 'text-base sm:text-lg'}`}>
               {lastPickEffect.title}
             </p>
             <p className="text-xs text-[#9AB5A6]">
@@ -165,7 +168,7 @@ export const GameTable: React.FC<GameTableProps> = ({
       }
       return (
         <div className="space-y-0.5">
-          <p className={`font-display font-bold text-[#F8F4E8] ${compact ? 'text-sm' : 'text-base sm:text-lg'}`}>
+          <p className={`font-display font-bold text-[#F3EFE4] ${compact ? 'text-sm' : 'text-base sm:text-lg'}`}>
             Désignation du Triman
           </p>
           <p className="text-xs text-[#9AB5A6]">
@@ -178,7 +181,7 @@ export const GameTable: React.FC<GameTableProps> = ({
     if (lastEvaluation) {
       return (
         <div className="space-y-1">
-          <ul className="space-y-1">
+          <ul className="space-y-0.5">
             {lastEvaluation.effects.map((effect) => (
               <li key={effect.id}>
                 <p
@@ -188,12 +191,12 @@ export const GameTable: React.FC<GameTableProps> = ({
                     effect.type === 'triman_chug' || effect.type === 'roller_chug'
                       ? 'text-[#F87171]'
                       : effect.type === 'triman_drink' || effect.type === 'triman_free'
-                      ? 'text-[#E6B84C]'
+                      ? 'text-[#B5882C]'
                       : effect.type === 'fingers' || effect.type === 'double'
-                      ? 'text-[#6EE7B7]'
+                      ? 'text-[#4EC592]'
                       : effect.type === 'nothing'
                       ? 'text-[#9AB5A6]'
-                      : 'text-[#F8F4E8]'
+                      : 'text-[#F3EFE4]'
                   }`}
                 >
                   {effect.title}
@@ -212,7 +215,7 @@ export const GameTable: React.FC<GameTableProps> = ({
 
     return (
       <div className="space-y-0.5">
-        <p className={`font-display font-bold text-[#E6B84C] ${compact ? 'text-sm sm:text-base' : 'text-base sm:text-lg'}`}>
+        <p className={`font-display font-bold text-[#B5882C] ${compact ? 'text-sm sm:text-base' : 'text-base sm:text-lg'}`}>
           {triman ? `${triman.name} porte la couronne` : 'C’est parti'}
         </p>
         <p className="text-xs text-[#9AB5A6]">
@@ -225,113 +228,122 @@ export const GameTable: React.FC<GameTableProps> = ({
   const verdictKey = `${phase}-${round}-${lastEvaluation?.dice.join('') ?? lastPickEffect?.id ?? 'init'}`;
 
   const renderPendingResolvers = () => {
-    if (!hasPendingChoice) return null;
+    if (!hasPendingChoice || typeof document === 'undefined') return null;
 
-    return (
-      <div className="shrink-0 rounded-3xl casino-card ring-1 ring-[#E6B84C]/30 p-4 sm:p-5 space-y-3 animate-sheet-up">
-        <div
-          aria-hidden="true"
-          className="mx-auto -mt-1 mb-1 h-1 w-10 rounded-full bg-[#E6B84C]/30"
-        />
-        {pendingDistributeSips > 0 && (
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-sm font-bold text-[#E6B84C] tabular-nums">
-                Distribue {pendingDistributeSips} gorgées{' '}
-                <span className="font-mono font-normal text-xs text-[#9AB5A6]">
-                  ({remainingSips} restante{remainingSips > 1 ? 's' : ''})
-                </span>
-              </p>
-              <button
-                type="button"
-                onClick={() => onConfirmDistribution({})}
-                className="text-xs font-medium text-[#9AB5A6] hover:text-[#F8F4E8] transition-colors"
-              >
-                Passer
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {players.map((p) => {
-                const count = allocations[p.id] ?? 0;
-                return (
-                  <div
-                    key={p.id}
-                    className="flex items-center justify-between gap-2 rounded-2xl bg-[#071811]/90 px-3.5 py-2 ring-1 ring-white/[0.05]"
-                  >
-                    <span className="truncate text-sm font-medium text-[#F8F4E8]">
-                      {p.name}
-                    </span>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => adjustAllocation(p.id, -1)}
-                        disabled={count === 0}
-                        aria-label={`Retirer à ${p.name}`}
-                        className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-xl bg-[#133626] text-[#F8F4E8] active:scale-[0.95] disabled:opacity-25 transition-all"
-                      >
-                        <Minus className="h-3.5 w-3.5" />
-                      </button>
-                      <span className="w-6 text-center font-mono text-sm font-bold text-[#E6B84C] tabular-nums">
-                        {count}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => adjustAllocation(p.id, 1)}
-                        disabled={remainingSips === 0}
-                        aria-label={`Donner à ${p.name}`}
-                        className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-xl bg-[#16803C] text-white active:scale-[0.95] disabled:opacity-25 transition-all"
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            <button
-              type="button"
-              disabled={remainingSips > 0}
-              onClick={() => onConfirmDistribution(allocations)}
-              className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-2xl bg-[#E6B84C] px-4 text-sm font-extrabold text-[#071610] hover:bg-[#F0C968] active:scale-[0.98] disabled:opacity-35 transition-all"
-            >
-              <Check className="h-4 w-4" />
-              <span>Valider la distribution</span>
-            </button>
-          </div>
-        )}
-
-        {pendingSlowestPrompt && pendingDistributeSips === 0 && (
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-bold text-[#E6B84C] flex items-center gap-1.5">
-                <Hand className="h-4 w-4 shrink-0" />
-                <span>{pendingSlowestPrompt} (boit 1)</span>
-              </p>
-              <button
-                type="button"
-                onClick={onSkipSlowest}
-                className="text-xs font-medium text-[#9AB5A6] hover:text-[#F8F4E8] transition-colors"
-              >
-                Passer
-              </button>
-            </div>
-            <div className="mt-3 grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {players.map((p) => (
+    return createPortal(
+      <div
+        role="region"
+        aria-label={
+          pendingDistributeSips > 0
+            ? 'Distribuer les gorgées'
+            : pendingSlowestPrompt ?? 'Choix du joueur'
+        }
+        className={`fixed inset-x-0 bottom-[calc(0.5rem+env(safe-area-inset-bottom,0px))] lg:bottom-5 z-[55] pointer-events-none pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] ${
+          hiddenOnMobile ? 'hidden lg:block' : ''
+        }`}
+      >
+        <div className="pointer-events-auto mx-auto w-full max-w-md rounded-2xl bg-[#06140E]/92 backdrop-blur-2xl backdrop-saturate-150 shadow-[0_16px_40px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(181,136,44,0.22)] ring-1 ring-[#B5882C]/35 p-3.5 sm:p-4 space-y-2.5 animate-sheet-up">
+          {pendingDistributeSips > 0 && (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm font-bold text-[#B5882C] tabular-nums">
+                  Distribue {pendingDistributeSips} gorgées{' '}
+                  <span className="font-mono font-normal text-xs text-[#9AB5A6]">
+                    ({remainingSips} restante{remainingSips > 1 ? 's' : ''})
+                  </span>
+                </p>
                 <button
-                  key={p.id}
                   type="button"
-                  onClick={() => onPickSlowest(p.id)}
-                  className="min-h-[44px] rounded-2xl bg-[#071811]/90 px-3 text-sm font-semibold text-[#F8F4E8] ring-1 ring-[#E6B84C]/18 hover:bg-[#E6B84C] hover:text-[#071610] active:scale-[0.97] transition-all truncate"
+                  onClick={() => onConfirmDistribution({})}
+                  className="text-xs font-medium text-[#9AB5A6] hover:text-[#F3EFE4] transition-colors"
                 >
-                  {p.name}
+                  Passer
                 </button>
-              ))}
+              </div>
+
+              <div className="max-h-[30dvh] overflow-y-auto rounded-xl bg-[#040D09]/70 ring-1 ring-white/[0.06] divide-y divide-white/[0.06]">
+                {players.map((p) => {
+                  const count = allocations[p.id] ?? 0;
+                  return (
+                    <div
+                      key={p.id}
+                      className="flex items-center justify-between gap-2 px-3 py-1.5"
+                    >
+                      <span className="truncate text-sm font-medium text-[#F3EFE4]">
+                        {p.name}
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => adjustAllocation(p.id, -1)}
+                          disabled={count === 0}
+                          aria-label={`Retirer à ${p.name}`}
+                          className="flex min-h-[32px] min-w-[32px] items-center justify-center rounded-lg bg-white/[0.07] text-[#F3EFE4] active:scale-[0.95] disabled:opacity-25 transition-all"
+                        >
+                          <Minus className="h-3.5 w-3.5" />
+                        </button>
+                        <span className="w-6 text-center font-mono text-sm font-bold text-[#B5882C] tabular-nums">
+                          {count}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => adjustAllocation(p.id, 1)}
+                          disabled={remainingSips === 0}
+                          aria-label={`Donner à ${p.name}`}
+                          className="flex min-h-[32px] min-w-[32px] items-center justify-center rounded-lg bg-[#B5882C] text-[#040F0A] active:scale-[0.95] disabled:opacity-25 transition-all"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                disabled={remainingSips > 0}
+                onClick={() => onConfirmDistribution(allocations)}
+                className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#B5882C] px-4 text-sm font-extrabold text-[#040F0A] hover:bg-[#C69838] active:scale-[0.98] disabled:opacity-35 transition-all"
+              >
+                <Check className="h-4 w-4" />
+                <span>Valider la distribution</span>
+              </button>
             </div>
-          </div>
-        )}
-      </div>
+          )}
+
+          {pendingSlowestPrompt && pendingDistributeSips === 0 && (
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-bold text-[#B5882C] flex items-center gap-1.5">
+                  <Hand className="h-4 w-4 shrink-0" />
+                  <span>{pendingSlowestPrompt} (boit 1)</span>
+                </p>
+                <button
+                  type="button"
+                  onClick={onSkipSlowest}
+                  className="text-xs font-medium text-[#9AB5A6] hover:text-[#F3EFE4] transition-colors"
+                >
+                  Passer
+                </button>
+              </div>
+              <div className="mt-2.5 max-h-[28dvh] overflow-y-auto grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                {players.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => onPickSlowest(p.id)}
+                    className="min-h-[40px] rounded-xl bg-white/[0.06] px-3 text-sm font-semibold text-[#F3EFE4] ring-1 ring-white/[0.09] hover:bg-[#B5882C] hover:text-[#040F0A] active:scale-[0.97] transition-all truncate"
+                  >
+                    {p.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>,
+      document.body
     );
   };
 
@@ -339,23 +351,23 @@ export const GameTable: React.FC<GameTableProps> = ({
     impact.tone === 'chug'
       ? 'ring-[#F87171]/65'
       : impact.tone === 'gold'
-      ? 'ring-[#E6B84C]/65'
+      ? 'ring-[#B5882C]/65'
       : impact.tone === 'emerald'
-      ? 'ring-[#6EE7B7]/55'
-      : 'ring-[#E6B84C]/16';
+      ? 'ring-[#4EC592]/60'
+      : 'ring-[#B5882C]/16';
 
   if (faceToFace) {
-    const renderSideCard = (rotated: boolean) => (
+    const renderSideStrip = (rotated: boolean) => (
       <div
-        className={`shrink-0 rounded-3xl casino-card ring-1 transition-colors duration-300 ${verdictImpactRing} p-3 sm:p-3.5 flex flex-col gap-2 ${
+        className={`shrink-0 rounded-2xl glass-surface ring-1 transition-colors duration-300 ${verdictImpactRing} px-3.5 py-2.5 sm:px-4 sm:py-3 flex flex-col gap-2 ${
           rotated ? 'rotate-180' : ''
         }`}
       >
         <div className="flex items-center justify-between gap-2">
-          <p className="font-display text-base sm:text-lg font-extrabold text-[#F8F4E8] truncate">
+          <p className="font-display text-base sm:text-lg font-extrabold text-[#F3EFE4] truncate">
             Tour de {currentPlayer.name}
           </p>
-          <div className="flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[#E6B84C] shrink-0">
+          <div className="flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[#B5882C] shrink-0">
             <Crown className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span className="truncate max-w-[110px]">
               {triman ? triman.name : 'Aucun'}
@@ -363,7 +375,7 @@ export const GameTable: React.FC<GameTableProps> = ({
           </div>
         </div>
 
-        <div className="rounded-2xl bg-[#071811]/90 px-3 py-2 ring-1 ring-white/[0.04]">
+        <div className="border-t border-white/[0.08] pt-2">
           <div key={verdictKey} className="animate-verdict-enter">
             {renderVerdictContent(true)}
           </div>
@@ -373,7 +385,7 @@ export const GameTable: React.FC<GameTableProps> = ({
 
     return (
       <div className="flex-1 min-h-0 flex flex-col gap-2.5 sm:gap-3">
-        {renderSideCard(true)}
+        {renderSideStrip(true)}
 
         <Suspense fallback={<DiceTrayFallback compact />}>
           <DiceTray3D
@@ -384,6 +396,7 @@ export const GameTable: React.FC<GameTableProps> = ({
             canRoll={true}
             compact
             faceToFace
+            paused={hiddenOnMobile}
             impactTone={impact.tone}
             impactKey={impact.key}
             onTapTray={onRollVirtual}
@@ -392,22 +405,29 @@ export const GameTable: React.FC<GameTableProps> = ({
 
         {renderPendingResolvers()}
 
-        {renderSideCard(false)}
+        {renderSideStrip(false)}
       </div>
     );
   }
 
   return (
     <div className="flex-1 min-h-0 flex flex-col gap-2.5 sm:gap-3">
-      {/* Turn & Triman Info Bar */}
-      <div className="shrink-0 rounded-3xl casino-card ring-1 ring-[#E6B84C]/20 px-4 py-3 flex items-center justify-between gap-3">
-        <h1 className="font-display text-lg sm:text-2xl font-extrabold text-[#F8F4E8] min-w-0 truncate">
-          Tour de {currentPlayer.name}
-        </h1>
+      {/* Unboxed Turn & Triman Header */}
+      <div className="shrink-0 flex items-end justify-between gap-3 px-1 pt-0.5">
+        <div className="min-w-0">
+          <p className="text-[11px] font-medium text-[#9AB5A6] leading-none mb-1">
+            Aux dés
+          </p>
+          <h1 className="font-display text-xl sm:text-2xl font-extrabold tracking-tight text-[#F3EFE4] leading-none truncate">
+            {currentPlayer.name}
+          </h1>
+        </div>
 
-        <div className="text-right shrink-0 max-w-[46%]">
-          <p className="text-[11px] text-[#9AB5A6]">Triman</p>
-          <p className="flex items-center justify-end gap-1.5 text-sm font-bold text-[#E6B84C] tabular-nums">
+        <div className="text-right shrink-0 max-w-[48%]">
+          <p className="text-[11px] font-medium text-[#9AB5A6] leading-none mb-1">
+            Triman
+          </p>
+          <p className="flex items-center justify-end gap-1.5 text-sm font-bold text-[#B5882C] leading-none tabular-nums">
             <Crown className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span className="truncate">
               {triman ? `${triman.name} · ${triman.sipsTaken}g` : 'À désigner'}
@@ -416,7 +436,7 @@ export const GameTable: React.FC<GameTableProps> = ({
         </div>
       </div>
 
-      {/* Full-Height 3D WebGL Dice Stage */}
+      {/* Full-Height 3D WebGL Emerald Dice Stage */}
       <Suspense fallback={<DiceTrayFallback />}>
         <DiceTray3D
           dice={dice}
@@ -424,15 +444,16 @@ export const GameTable: React.FC<GameTableProps> = ({
           turnKey={`${phase}-${round}-${currentPlayerIndex}`}
           isRolling={isRolling}
           canRoll={true}
+          paused={hiddenOnMobile}
           impactTone={impact.tone}
           impactKey={impact.key}
           onTapTray={onRollVirtual}
         />
       </Suspense>
 
-      {/* Verdict Card */}
+      {/* Low-Profile Architectural Verdict Bar */}
       <section
-        className={`shrink-0 rounded-3xl casino-card ring-1 transition-colors duration-300 ${verdictImpactRing} px-4 py-3.5 sm:px-5`}
+        className={`shrink-0 rounded-2xl glass-surface ring-1 transition-colors duration-300 ${verdictImpactRing} px-4 py-3 sm:px-5`}
       >
         <div key={verdictKey} className="animate-verdict-enter">
           {renderVerdictContent(false)}
@@ -441,23 +462,6 @@ export const GameTable: React.FC<GameTableProps> = ({
 
       {/* Interactive Resolvers */}
       {renderPendingResolvers()}
-
-      {/* Active Custom Party Rules */}
-      {customRules.length > 0 && (
-        <div className="shrink-0 rounded-3xl casino-card ring-1 ring-[#E6B84C]/18 px-4 py-3">
-          <p className="flex items-center gap-1.5 text-xs font-semibold text-[#E6B84C]">
-            <ScrollText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>Règles de la soirée ({customRules.length})</span>
-          </p>
-          <ul className="mt-1.5 space-y-1">
-            {customRules.map((rule) => (
-              <li key={rule.id} className="text-xs sm:text-sm text-[#DCE8E0]">
-                • {rule.text}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
     </div>
   );
 };
