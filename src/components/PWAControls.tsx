@@ -111,7 +111,7 @@ export const PWAInstallButton: React.FC = () => {
       <button
         type="button"
         onClick={handleClick}
-        className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-xl bg-[#E6B84C]/14 px-3 py-1.5 text-xs font-semibold text-[#E6B84C] ring-1 ring-[#E6B84C]/25 transition-colors hover:bg-[#E6B84C]/22 whitespace-nowrap shrink-0"
+        className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-xl bg-[#E6B84C]/14 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-[#E6B84C] ring-1 ring-[#E6B84C]/25 transition-colors hover:bg-[#E6B84C]/22 whitespace-nowrap shrink-0"
       >
         <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
         <span>Installer</span>
@@ -191,12 +191,12 @@ export const MobilePWAInstallPopup: React.FC<MobilePWAInstallPopupProps> = ({
           aria-label="Installer l’application"
           className={`fixed inset-x-0 z-50 lg:hidden pointer-events-none pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] ${
             hasBottomNav
-              ? 'bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))]'
-              : 'bottom-[max(0.75rem,env(safe-area-inset-bottom,0px))]'
+              ? 'bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))]'
+              : 'bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))]'
           }`}
         >
           <div className="pointer-events-auto mx-auto w-full max-w-md rounded-3xl bg-[#0B2218]/94 p-3 sm:p-3.5 text-[#F8F4E8] ring-1 ring-[#E6B84C]/35 shadow-[0_20px_50px_rgba(0,0,0,0.7),inset_0_1px_0_rgba(230,184,76,0.18)] backdrop-blur-xl animate-sheet-up">
-            <div className="flex items-center gap-2.5 sm:gap-3">
+            <div className="flex items-center gap-2 sm:gap-3">
               <AppLogo size="sm" />
 
               <div className="min-w-0 flex-1">
@@ -204,14 +204,14 @@ export const MobilePWAInstallPopup: React.FC<MobilePWAInstallPopupProps> = ({
                   Installer Triman
                 </p>
                 <p className="mt-0.5 text-[11px] sm:text-xs text-[#9AB5A6] truncate">
-                  Plein écran &amp; mode hors-ligne
+                  Plein écran &amp; hors-ligne
                 </p>
               </div>
 
               <button
                 type="button"
                 onClick={handleInstallClick}
-                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl bg-[#E6B84C] px-3 text-xs font-extrabold text-[#071610] transition-all hover:bg-[#F1C965] active:scale-[0.97] whitespace-nowrap shrink-0"
+                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl bg-[#E6B84C] px-2.5 sm:px-3 text-xs font-extrabold text-[#071610] transition-all hover:bg-[#F1C965] active:scale-[0.97] whitespace-nowrap shrink-0"
               >
                 <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>Installer</span>

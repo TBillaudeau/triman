@@ -26,7 +26,7 @@ export const preloadDiceTray = () => {
 const DiceTrayFallback: React.FC<{ compact?: boolean }> = ({ compact = false }) => (
   <div
     className={`w-full flex-1 shrink-0 rounded-3xl bg-[#082015] ring-1 ring-[#E6B84C]/22 shadow-[0_16px_44px_rgba(0,0,0,0.52)] ${
-      compact ? 'min-h-[200px] sm:min-h-[240px]' : 'min-h-[250px] sm:min-h-[340px]'
+      compact ? 'min-h-[180px] sm:min-h-[240px]' : 'min-h-[220px] sm:min-h-[340px]'
     }`}
   />
 );
@@ -379,6 +379,7 @@ export const GameTable: React.FC<GameTableProps> = ({
           <DiceTray3D
             dice={dice}
             rollTrigger={rollTrigger}
+            turnKey={`${phase}-${round}-${currentPlayerIndex}`}
             isRolling={isRolling}
             canRoll={true}
             compact
@@ -400,15 +401,15 @@ export const GameTable: React.FC<GameTableProps> = ({
     <div className="flex-1 min-h-0 flex flex-col gap-2.5 sm:gap-3">
       {/* Turn & Triman Info Bar */}
       <div className="shrink-0 rounded-3xl casino-card ring-1 ring-[#E6B84C]/20 px-4 py-3 flex items-center justify-between gap-3">
-        <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#F8F4E8] truncate">
+        <h1 className="font-display text-lg sm:text-2xl font-extrabold text-[#F8F4E8] min-w-0 truncate">
           Tour de {currentPlayer.name}
         </h1>
 
-        <div className="text-right shrink-0">
+        <div className="text-right shrink-0 max-w-[46%]">
           <p className="text-[11px] text-[#9AB5A6]">Triman</p>
           <p className="flex items-center justify-end gap-1.5 text-sm font-bold text-[#E6B84C] tabular-nums">
             <Crown className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>
+            <span className="truncate">
               {triman ? `${triman.name} · ${triman.sipsTaken}g` : 'À désigner'}
             </span>
           </p>
@@ -420,6 +421,7 @@ export const GameTable: React.FC<GameTableProps> = ({
         <DiceTray3D
           dice={dice}
           rollTrigger={rollTrigger}
+          turnKey={`${phase}-${round}-${currentPlayerIndex}`}
           isRolling={isRolling}
           canRoll={true}
           impactTone={impact.tone}

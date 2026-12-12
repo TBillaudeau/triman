@@ -167,7 +167,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
             onChange={(e) => setNewRuleText(e.target.value)}
             maxLength={120}
             placeholder="Ajouter une règle..."
-            className="min-h-[44px] flex-1 min-w-0 rounded-2xl bg-[#081912] px-3.5 text-sm text-[#F8F4E8] placeholder:text-[#658473] ring-1 ring-[#E6B84C]/12 focus:outline-none focus:ring-[#E6B84C]/60"
+            className="min-h-[44px] flex-1 min-w-0 rounded-2xl bg-[#081912] px-3.5 text-base sm:text-sm text-[#F8F4E8] placeholder:text-[#658473] ring-1 ring-[#E6B84C]/12 focus:outline-none focus:ring-[#E6B84C]/60"
           />
           <button
             type="submit"

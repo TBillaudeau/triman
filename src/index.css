@@ -13,18 +13,23 @@
     color: #f8f4e8;
     -webkit-tap-highlight-color: transparent;
     overscroll-behavior-y: none;
+    overflow-x: clip;
+    min-height: 100%;
   }
 
   body {
     background-color: #071610;
     background-image: radial-gradient(
-      ellipse 85% 55% at 50% 0%,
+      ellipse 90% 50% at 50% 0%,
       rgba(22, 86, 56, 0.42) 0%,
-      rgba(10, 36, 25, 0.25) 48%,
+      rgba(10, 36, 25, 0.24) 48%,
       rgba(5, 15, 11, 0) 100%
     );
-    background-attachment: fixed;
+    background-repeat: no-repeat;
     overscroll-behavior-y: none;
+    overflow-x: clip;
+    min-height: 100vh;
+    min-height: 100dvh;
   }
 
   h1, h2, h3, .font-display {

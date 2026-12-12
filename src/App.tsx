@@ -456,20 +456,23 @@ export default function App() {
       <MobilePWAInstallPopup hasBottomNav />
 
       {/* Casino Lounge Header with Face-to-Face toggle & Dynamic Island safe area */}
-      <header className="sticky top-0 z-30 shrink-0 bg-[#071610]/94 pt-safe px-safe backdrop-blur-md">
-        <div className="mx-auto flex h-12 sm:h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
+      <header className="sticky top-0 z-30 shrink-0 bg-[#071610]/95 pt-safe px-safe backdrop-blur-md">
+        <div className="mx-auto flex h-12 sm:h-14 max-w-6xl items-center justify-between gap-2 px-3 sm:px-6">
           <button
             type="button"
             onClick={() => setMobileTab('table')}
+            aria-label="Triman — Table de jeu"
             className="flex items-center gap-2 whitespace-nowrap shrink-0 text-left"
           >
             <AppLogo size="sm" />
-            <span className="font-display text-lg font-extrabold tracking-tight text-[#F8F4E8]">
+            <span className="hidden min-[375px]:inline font-display text-base sm:text-lg font-extrabold tracking-tight text-[#F8F4E8]">
               Triman
             </span>
           </button>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <PWAInstallButton />
+
             <button
               type="button"
               onClick={() => {
@@ -477,7 +480,7 @@ export default function App() {
                 setMobileTab('table');
               }}
               aria-pressed={faceToFace}
-              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl px-2.5 sm:px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 faceToFace
                   ? 'bg-[#E6B84C] text-[#071610]'
                   : 'bg-[#0E291D] text-[#D3E2D9] ring-1 ring-[#E6B84C]/15 hover:bg-[#143928]'
@@ -487,13 +490,11 @@ export default function App() {
               <span>Face à face</span>
             </button>
 
-            <PWAInstallButton />
-
             <button
               type="button"
               onClick={handleBackToSetup}
               aria-label="Nouvelle partie"
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[#0E291D] px-3 text-xs font-semibold text-[#D3E2D9] ring-1 ring-[#E6B84C]/15 hover:bg-[#143928] transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[#0E291D] px-2.5 sm:px-3 text-xs font-semibold text-[#D3E2D9] ring-1 ring-[#E6B84C]/15 hover:bg-[#143928] transition-colors whitespace-nowrap shrink-0"
             >
               <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span className="hidden sm:inline">Nouvelle</span>
@@ -503,7 +504,7 @@ export default function App() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto w-full max-w-6xl flex-1 min-h-0 flex flex-col pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] pt-2 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] sm:pl-[max(1.5rem,env(safe-area-inset-left,0px))] sm:pr-[max(1.5rem,env(safe-area-inset-right,0px))] sm:pt-3 lg:py-4 lg:pb-5">
+      <main className="mx-auto w-full max-w-6xl flex-1 min-h-0 flex flex-col pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] pt-2 pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))] sm:pl-[max(1.5rem,env(safe-area-inset-left,0px))] sm:pr-[max(1.5rem,env(safe-area-inset-right,0px))] sm:pt-3 lg:py-4 lg:pb-5">
         <div className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-12 lg:gap-6">
           {/* Dominant Game Table Column */}
           <div
@@ -648,40 +649,42 @@ export default function App() {
       </main>
 
       {/* Floating Frosted-Glass Mobile Casino Dock */}
-      <nav
-        aria-label="Navigation"
-        className="fixed bottom-[max(0.625rem,env(safe-area-inset-bottom,0px))] left-[max(0.75rem,env(safe-area-inset-left,0px))] right-[max(0.75rem,env(safe-area-inset-right,0px))] mx-auto max-w-md z-40 lg:hidden rounded-[22px] bg-[#0A2016]/88 backdrop-blur-xl ring-1 ring-[#E6B84C]/24 shadow-[0_16px_40px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(230,184,76,0.16)] p-1.5"
-      >
-        <div className="grid grid-cols-4 gap-1">
-          {(
-            [
-              { id: 'table', label: 'Jeu', icon: Dices },
-              { id: 'players', label: 'Joueurs', icon: Users },
-              { id: 'rules', label: 'Règles', icon: BookOpen },
-              { id: 'stats', label: 'Stats', icon: BarChart3 },
-            ] as const
-          ).map(({ id, label, icon: Icon }) => {
-            const active = mobileTab === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setMobileTab(id)}
-                className={`flex min-h-[46px] flex-col items-center justify-center gap-0.5 rounded-2xl transition-all active:scale-[0.96] ${
-                  active
-                    ? 'bg-[#E6B84C]/16 text-[#E6B84C] ring-1 ring-[#E6B84C]/30'
-                    : 'text-[#84A492] hover:text-[#F8F4E8]'
-                }`}
-              >
-                <Icon className="h-[19px] w-[19px]" aria-hidden="true" />
-                <span className="text-[10px] font-semibold leading-none tracking-tight">
-                  {label}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+      <div className="fixed inset-x-0 bottom-[calc(0.5rem+env(safe-area-inset-bottom,0px))] z-40 lg:hidden pointer-events-none pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))]">
+        <nav
+          aria-label="Navigation"
+          className="pointer-events-auto mx-auto w-full max-w-md rounded-[22px] bg-[#0A2016]/90 backdrop-blur-xl ring-1 ring-[#E6B84C]/24 shadow-[0_16px_40px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(230,184,76,0.16)] p-1.5"
+        >
+          <div className="grid grid-cols-4 gap-1">
+            {(
+              [
+                { id: 'table', label: 'Jeu', icon: Dices },
+                { id: 'players', label: 'Joueurs', icon: Users },
+                { id: 'rules', label: 'Règles', icon: BookOpen },
+                { id: 'stats', label: 'Stats', icon: BarChart3 },
+              ] as const
+            ).map(({ id, label, icon: Icon }) => {
+              const active = mobileTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setMobileTab(id)}
+                  className={`flex min-h-[46px] flex-col items-center justify-center gap-0.5 rounded-2xl transition-all active:scale-[0.96] ${
+                    active
+                      ? 'bg-[#E6B84C]/16 text-[#E6B84C] ring-1 ring-[#E6B84C]/30'
+                      : 'text-[#84A492] hover:text-[#F8F4E8]'
+                  }`}
+                >
+                  <Icon className="h-[19px] w-[19px]" aria-hidden="true" />
+                  <span className="text-[10px] font-semibold leading-none tracking-tight">
+                    {label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      </div>
     </div>
   );
 }

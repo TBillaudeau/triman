@@ -8,6 +8,7 @@ export type ImpactTone = 'chug' | 'gold' | 'emerald' | null;
 interface DiceTray3DProps {
   dice: [number, number];
   rollTrigger: number;
+  turnKey?: string | number;
   isRolling: boolean;
   canRoll: boolean;
   compact?: boolean;
@@ -276,6 +277,7 @@ interface DieAnimState {
 const DiceTray3DInner: React.FC<DiceTray3DProps> = ({
   dice,
   rollTrigger,
+  turnKey,
   isRolling,
   canRoll,
   compact = false,
@@ -286,6 +288,7 @@ const DiceTray3DInner: React.FC<DiceTray3DProps> = ({
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [webglError, setWebglError] = useState(false);
+  const [showTapHint, setShowTapHint] = useState(false);
 
   const stateRef = useRef({
     dice,
@@ -807,6 +810,17 @@ const DiceTray3DInner: React.FC<DiceTray3DProps> = ({
     }
   }, [rollTrigger, dice]);
 
+  useEffect(() => {
+    setShowTapHint(false);
+    if (isRolling || !canRoll) return;
+
+    const timer = window.setTimeout(() => {
+      setShowTapHint(true);
+    }, 5000);
+
+    return () => window.clearTimeout(timer);
+  }, [isRolling, canRoll, rollTrigger, turnKey]);
+
   const impactRingClass =
     impactTone === 'chug'
       ? 'ring-2 ring-[#F87171]/80'
@@ -829,8 +843,8 @@ const DiceTray3DInner: React.FC<DiceTray3DProps> = ({
         impactTone === 'chug' ? 'animate-impact-shake' : ''
       } ${
         compact
-          ? 'min-h-[200px] sm:min-h-[240px]'
-          : 'min-h-[250px] sm:min-h-[340px]'
+          ? 'min-h-[180px] sm:min-h-[240px]'
+          : 'min-h-[220px] sm:min-h-[340px]'
       }`}
     >
       <div
@@ -881,8 +895,8 @@ const DiceTray3DInner: React.FC<DiceTray3DProps> = ({
         </>
       )}
 
-      {!isRolling && canRoll && (
-        <span className="pointer-events-none absolute bottom-2.5 right-3 text-[11px] font-medium text-[#B8D1C2]/80">
+      {!isRolling && canRoll && showTapHint && (
+        <span className="pointer-events-none absolute bottom-2.5 right-3 text-[11px] font-medium text-[#B8D1C2]/80 animate-verdict-enter">
           Toucher pour lancer
         </span>
       )}
