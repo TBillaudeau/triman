@@ -5,6 +5,7 @@ import { triggerTapHaptic } from '../utils/sound';
 interface RulesPanelProps {
   houseRules: HouseRules;
   onUpdateHouseRules: (patch: Partial<HouseRules>) => void;
+  canEditSharedRules?: boolean;
 }
 
 const CORE_RULES = [
@@ -23,6 +24,7 @@ const CORE_RULES = [
 export const RulesPanel: React.FC<RulesPanelProps> = ({
   houseRules,
   onUpdateHouseRules,
+  canEditSharedRules = true,
 }) => {
   const updateWithHaptic = (patch: Partial<HouseRules>) => {
     const nextSound = patch.soundEnabled ?? houseRules.soundEnabled;
@@ -64,23 +66,35 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
       </section>
 
       <section>
-        <h3 className="font-display text-sm font-bold text-[#F3EFE4]">Variantes</h3>
+        <div className="flex items-baseline justify-between gap-2">
+          <h3 className="font-display text-sm font-bold text-[#F3EFE4]">Variantes</h3>
+          {!canEditSharedRules && (
+            <span className="text-[11px] text-[#9AB5A6]">Réglées par l’hôte</span>
+          )}
+        </div>
         <div className="mt-2.5 rounded-xl bg-[#040D09]/60 ring-1 ring-white/[0.06] divide-y divide-white/[0.06]">
           <ToggleRow
             label="Triman libéré sur un 3 simple"
             checked={houseRules.trimanFreesOnThree}
+            disabled={!canEditSharedRules}
             onChange={(v) => updateWithHaptic({ trimanFreesOnThree: v })}
           />
           <ToggleRow
             label="1 + 2 compte comme 3"
             checked={houseRules.sumThreeCounts}
+            disabled={!canEditSharedRules}
             onChange={(v) => updateWithHaptic({ sumThreeCounts: v })}
           />
           <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
             <span className="text-sm text-[#F3EFE4]">Règle du 11</span>
-            <div className="flex items-center gap-0.5 rounded-lg bg-[#040D09] ring-1 ring-white/[0.08] p-0.5 shrink-0">
+            <div
+              className={`flex items-center gap-0.5 rounded-lg bg-[#040D09] ring-1 ring-white/[0.08] p-0.5 shrink-0 ${
+                !canEditSharedRules ? 'opacity-50' : ''
+              }`}
+            >
               <button
                 type="button"
+                disabled={!canEditSharedRules}
                 onClick={() => updateWithHaptic({ elevenRule: 'roller' })}
                 className={`min-h-[28px] rounded-md px-2.5 text-xs font-medium transition-colors whitespace-nowrap ${
                   houseRules.elevenRule === 'roller'
@@ -92,6 +106,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
               </button>
               <button
                 type="button"
+                disabled={!canEditSharedRules}
                 onClick={() => updateWithHaptic({ elevenRule: 'nose' })}
                 className={`min-h-[28px] rounded-md px-2.5 text-xs font-medium transition-colors whitespace-nowrap ${
                   houseRules.elevenRule === 'nose'
@@ -122,10 +137,12 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
 function ToggleRow({
   label,
   checked,
+  disabled = false,
   onChange,
 }: {
   label: string;
   checked: boolean;
+  disabled?: boolean;
   onChange: (val: boolean) => void;
 }) {
   return (
@@ -134,9 +151,10 @@ function ToggleRow({
       <button
         type="button"
         role="switch"
+        disabled={disabled}
         aria-checked={checked}
         onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-45 ${
           checked ? 'bg-[#0F5E2B]' : 'bg-white/[0.14]'
         }`}
       >

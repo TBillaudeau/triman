@@ -47,13 +47,24 @@
   }
 }
 
+/* Safe-area utilities tuned for iOS standalone PWA, mobile browsers, and landscape notches */
 .pt-safe {
   padding-top: env(safe-area-inset-top, 0px);
+}
+
+@media (display-mode: standalone) {
+  .pt-safe {
+    padding-top: calc(env(safe-area-inset-top, 0px) + 4px);
+  }
 }
 
 .px-safe {
   padding-left: env(safe-area-inset-left, 0px);
   padding-right: env(safe-area-inset-right, 0px);
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 .glass-surface {
@@ -67,13 +78,22 @@
 }
 
 .glass-dock {
-  background-color: rgba(6, 20, 14, 0.76);
+  background-color: rgba(6, 20, 14, 0.84);
   backdrop-filter: blur(28px) saturate(170%);
   -webkit-backdrop-filter: blur(28px) saturate(170%);
   box-shadow:
     0 16px 38px rgba(0, 0, 0, 0.58),
     inset 0 1px 0 rgba(181, 136, 44, 0.22),
     inset 0 -1px 0 rgba(0, 0, 0, 0.35);
+}
+
+.nav-bottom-bar {
+  background-color: rgba(5, 19, 12, 0.9);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  box-shadow:
+    0 -8px 28px rgba(0, 0, 0, 0.44),
+    inset 0 1px 0 rgba(181, 136, 44, 0.16);
 }
 
 @keyframes casino-impact-flash {

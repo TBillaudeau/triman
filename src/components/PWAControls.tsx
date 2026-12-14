@@ -192,7 +192,7 @@ export const MobilePWAInstallPopup: React.FC<MobilePWAInstallPopupProps> = ({
           aria-label="Installer l’application"
           className={`fixed inset-x-0 z-50 lg:hidden pointer-events-none pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] ${
             hasBottomNav
-              ? 'bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))]'
+              ? 'bottom-[calc(4rem+env(safe-area-inset-bottom,0px))]'
               : 'bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))]'
           }`}
         >
@@ -251,7 +251,7 @@ export const OfflineIndicator: React.FC = () => {
   return createPortal(
     <div
       role="status"
-      className="fixed top-[calc(3.5rem+env(safe-area-inset-top,0px))] left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 rounded-lg glass-dock px-3 py-1.5 text-xs font-medium text-[#B5882C] ring-1 ring-[#B5882C]/30 whitespace-nowrap"
+      className="fixed top-[calc(3.85rem+env(safe-area-inset-top,0px))] left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 rounded-lg glass-dock px-3 py-1.5 text-xs font-medium text-[#B5882C] ring-1 ring-[#B5882C]/30 whitespace-nowrap"
     >
       <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       <span>Hors-ligne</span>
@@ -262,35 +262,49 @@ export const OfflineIndicator: React.FC = () => {
 
 export const PWAUpdateToast: React.FC = () => {
   const [updateReady, setUpdateReady] = useState(false);
+  const [updating, setUpdating] = useState(false);
 
   useEffect(() => subscribePWAUpdate(setUpdateReady), []);
 
   if (!updateReady || typeof document === 'undefined') return null;
 
+  const handleUpdate = () => {
+    setUpdating(true);
+    void applyPWAUpdate();
+  };
+
   return createPortal(
     <div
       role="status"
       aria-live="polite"
-      className="fixed top-[calc(3.5rem+env(safe-area-inset-top,0px))] inset-x-0 z-[60] pointer-events-none flex justify-center pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))]"
+      className="fixed top-[calc(3.85rem+env(safe-area-inset-top,0px))] inset-x-0 z-[60] pointer-events-none flex justify-center pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))]"
     >
       <div className="pointer-events-auto inline-flex items-center gap-2.5 rounded-xl glass-dock px-3 py-2 text-xs text-[#F3EFE4] ring-1 ring-[#B5882C]/35 animate-verdict-enter">
-        <span className="font-medium whitespace-nowrap">Mise à jour prête</span>
+        <span className="font-medium whitespace-nowrap">
+          {updating ? 'Mise à jour…' : 'Mise à jour prête'}
+        </span>
         <button
           type="button"
-          onClick={() => void applyPWAUpdate()}
-          className="inline-flex min-h-[30px] items-center gap-1 rounded-lg bg-[#B5882C] px-2.5 text-xs font-extrabold text-[#040F0A] hover:bg-[#C69838] active:scale-[0.97] transition-all whitespace-nowrap"
+          disabled={updating}
+          onClick={handleUpdate}
+          className="inline-flex min-h-[30px] items-center gap-1 rounded-lg bg-[#B5882C] px-2.5 text-xs font-extrabold text-[#040F0A] hover:bg-[#C69838] active:scale-[0.97] disabled:opacity-60 transition-all whitespace-nowrap"
         >
-          <RefreshCw className="h-3 w-3 shrink-0" aria-hidden="true" />
+          <RefreshCw
+            className={`h-3 w-3 shrink-0 ${updating ? 'animate-spin' : ''}`}
+            aria-hidden="true"
+          />
           <span>Actualiser</span>
         </button>
-        <button
-          type="button"
-          onClick={dismissPWAUpdate}
-          aria-label="Fermer"
-          className="flex h-7 w-7 items-center justify-center rounded-lg text-[#9AB5A6] hover:bg-white/[0.08] hover:text-[#F3EFE4] transition-colors"
-        >
-          <X className="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
+        {!updating && (
+          <button
+            type="button"
+            onClick={dismissPWAUpdate}
+            aria-label="Fermer"
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-[#9AB5A6] hover:bg-white/[0.08] hover:text-[#F3EFE4] transition-colors"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        )}
       </div>
     </div>,
     document.body

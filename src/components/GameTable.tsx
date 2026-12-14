@@ -47,6 +47,10 @@ interface GameTableProps {
   pendingSlowestPrompt: string | null;
   hiddenOnMobile?: boolean;
   soundEnabled?: boolean;
+  canRoll?: boolean;
+  canResolvePending?: boolean;
+  pendingResolverOwnerName?: string | null;
+  isYouTurn?: boolean;
   onRollVirtual: () => void;
   onConfirmDistribution: (allocations: Record<string, number>) => void;
   onPickSlowest: (playerId: string) => void;
@@ -69,6 +73,10 @@ export const GameTable: React.FC<GameTableProps> = ({
   pendingSlowestPrompt,
   hiddenOnMobile = false,
   soundEnabled = true,
+  canRoll = true,
+  canResolvePending = true,
+  pendingResolverOwnerName = null,
+  isYouTurn = false,
   onRollVirtual,
   onConfirmDistribution,
   onPickSlowest,
@@ -229,6 +237,27 @@ export const GameTable: React.FC<GameTableProps> = ({
 
   const renderPendingResolvers = () => {
     if (!hasPendingChoice || typeof document === 'undefined') return null;
+
+    if (!canResolvePending) {
+      const owner = pendingResolverOwnerName ?? currentPlayer?.name ?? 'Un joueur';
+      return createPortal(
+        <div
+          role="status"
+          className={`fixed inset-x-0 bottom-[calc(0.5rem+env(safe-area-inset-bottom,0px))] lg:bottom-5 z-[55] pointer-events-none pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] ${
+            hiddenOnMobile ? 'hidden lg:block' : ''
+          }`}
+        >
+          <div className="pointer-events-auto mx-auto w-full max-w-md rounded-2xl bg-[#06140E]/92 backdrop-blur-2xl backdrop-saturate-150 shadow-[0_14px_34px_rgba(0,0,0,0.62)] ring-1 ring-[#B5882C]/30 px-4 py-3 text-center animate-sheet-up">
+            <p className="text-xs font-semibold text-[#D6E5DD]">
+              {pendingDistributeSips > 0
+                ? `${owner} distribue ${pendingDistributeSips} gorgées...`
+                : `${owner} choisit le dernier...`}
+            </p>
+          </div>
+        </div>,
+        document.body
+      );
+    }
 
     return createPortal(
       <div
@@ -393,7 +422,7 @@ export const GameTable: React.FC<GameTableProps> = ({
             rollTrigger={rollTrigger}
             turnKey={`${phase}-${round}-${currentPlayerIndex}`}
             isRolling={isRolling}
-            canRoll={true}
+            canRoll={canRoll}
             compact
             faceToFace
             paused={hiddenOnMobile}
@@ -415,8 +444,12 @@ export const GameTable: React.FC<GameTableProps> = ({
       {/* Unboxed Turn & Triman Header */}
       <div className="shrink-0 flex items-end justify-between gap-3 px-1 pt-0.5">
         <div className="min-w-0">
-          <p className="text-[11px] font-medium text-[#9AB5A6] leading-none mb-1">
-            Aux dés
+          <p
+            className={`text-[11px] font-medium leading-none mb-1 ${
+              isYouTurn ? 'text-[#B5882C]' : 'text-[#9AB5A6]'
+            }`}
+          >
+            {isYouTurn ? 'À toi de lancer' : 'Aux dés'}
           </p>
           <h1 className="font-display text-xl sm:text-2xl font-extrabold tracking-tight text-[#F3EFE4] leading-none truncate">
             {currentPlayer.name}
@@ -443,7 +476,7 @@ export const GameTable: React.FC<GameTableProps> = ({
           rollTrigger={rollTrigger}
           turnKey={`${phase}-${round}-${currentPlayerIndex}`}
           isRolling={isRolling}
-          canRoll={true}
+          canRoll={canRoll}
           paused={hiddenOnMobile}
           impactTone={impact.tone}
           impactKey={impact.key}

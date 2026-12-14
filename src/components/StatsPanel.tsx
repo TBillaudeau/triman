@@ -8,6 +8,7 @@ interface StatsPanelProps {
   round: number;
   history: RollHistoryEntry[];
   onResetScores: () => void;
+  canReset?: boolean;
 }
 
 export const StatsPanel: React.FC<StatsPanelProps> = ({
@@ -16,6 +17,7 @@ export const StatsPanel: React.FC<StatsPanelProps> = ({
   round,
   history,
   onResetScores,
+  canReset = true,
 }) => {
   const sortedBySips = [...players].sort((a, b) => b.sipsTaken - a.sipsTaken);
   const totalSips = players.reduce((acc, p) => acc + p.sipsTaken, 0);
@@ -103,7 +105,7 @@ export const StatsPanel: React.FC<StatsPanelProps> = ({
         </div>
       )}
 
-      {round > 0 && (
+      {round > 0 && canReset && (
         <button
           type="button"
           onClick={onResetScores}

@@ -1,0 +1,378 @@
+import {
+  MAX_WS_PAYLOAD_BYTES,
+  ServerMessage,
+  TrimanRoomController,
+  isValidRoomCode,
+  normalizeRoomCode,
+  parseClientMessage,
+} from '../src/game/roomProtocol';
+
+/**
+ * Minimal Cloudflare Workers & Durable Objects runtime types
+ * (avoids extra npm dependencies while remaining strictly type-safe under tsc).
+ */
+interface CFWebSocket extends WebSocket {
+  accept(): void;
+  serializeAttachment(value: unknown): void;
+  deserializeAttachment(): unknown;
+}
+
+interface CFWebSocketPair {
+  0: CFWebSocket;
+  1: CFWebSocket;
+}
+
+declare const WebSocketPair: {
+  new (): CFWebSocketPair;
+};
+
+interface CFResponseInit extends ResponseInit {
+  webSocket?: CFWebSocket;
+}
+
+interface CFDurableObjectStorage {
+  get<T = unknown>(key: string): Promise<T | undefined>;
+  put<T = unknown>(key: string, value: T): Promise<void>;
+  delete(key: string): Promise<boolean>;
+  setAlarm(scheduledTime: number | Date): Promise<void>;
+}
+
+interface CFDurableObjectState {
+  storage: CFDurableObjectStorage;
+  acceptWebSocket(ws: CFWebSocket, tags?: string[]): void;
+  getWebSockets(tag?: string): CFWebSocket[];
+  blockConcurrencyWhile<T>(fn: () => Promise<T>): Promise<T>;
+}
+
+interface CFDurableObjectStub {
+  fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
+}
+
+interface CFDurableObjectNamespace {
+  idFromName(name: string): unknown;
+  get(id: unknown): CFDurableObjectStub;
+}
+
+interface CFFetcher {
+  fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
+}
+
+export interface Env {
+  ASSETS: CFFetcher;
+  TRIMAN_ROOMS: CFDurableObjectNamespace;
+}
+
+interface SocketAttachment {
+  playerId: string | null;
+}
+
+const ROOM_STORAGE_KEY = 'triman_room_v1';
+const ROOM_IDLE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours idle cleanup
+const MAX_SOCKETS_PER_ROOM = 24;
+
+const SECURITY_HEADERS: Record<string, string> = {
+  'Content-Security-Policy':
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; worker-src 'self'; manifest-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; upgrade-insecure-requests",
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains; preload',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy':
+    'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()',
+};
+
+const NO_CACHE_PATHS = new Set(['/', '/index.html', '/sw.js', '/registerSW.js']);
+
+function safeSend(ws: CFWebSocket, msg: ServerMessage) {
+  try {
+    ws.send(JSON.stringify(msg));
+  } catch {
+    // Ignore closed sockets
+  }
+}
+
+/**
+ * Cloudflare Durable Object (SQLite-backed, Hibernatable WebSockets)
+ * One authoritative instance per room code (e.g., K7M4P).
+ */
+export class TrimanRoom {
+  private ctx: CFDurableObjectState;
+  private controller: TrimanRoomController;
+  private hydrated = false;
+
+  constructor(ctx: CFDurableObjectState, _env: Env) {
+    this.ctx = ctx;
+    this.controller = new TrimanRoomController('ROOM');
+  }
+
+  private async ensureHydrated(roomCodeHint?: string) {
+    if (this.hydrated) return;
+    await this.ctx.blockConcurrencyWhile(async () => {
+      if (this.hydrated) return;
+      const saved = await this.ctx.storage.get<{
+        state?: TrimanRoomController['state'];
+        tokens?: Array<[string, string]>;
+      }>(ROOM_STORAGE_KEY);
+      if (saved) {
+        this.controller.hydrate(saved);
+      } else if (roomCodeHint) {
+        this.controller = new TrimanRoomController(roomCodeHint);
+      }
+      this.syncConnectionsFromSockets();
+      this.hydrated = true;
+    });
+  }
+
+  private syncConnectionsFromSockets() {
+    const connectedIds = new Set<string>();
+    for (const ws of this.ctx.getWebSockets()) {
+      const att = ws.deserializeAttachment() as SocketAttachment | null;
+      if (att?.playerId) {
+        connectedIds.add(att.playerId);
+      }
+    }
+    this.controller.syncConnectedPlayerIds(connectedIds);
+  }
+
+  private async persistAndScheduleCleanup() {
+    await this.ctx.storage.put(ROOM_STORAGE_KEY, this.controller.serialize());
+    await this.ctx.storage.setAlarm(Date.now() + ROOM_IDLE_TTL_MS);
+  }
+
+  private broadcastState() {
+    for (const ws of this.ctx.getWebSockets()) {
+      const att = ws.deserializeAttachment() as SocketAttachment | null;
+      if (!att?.playerId) continue;
+      safeSend(ws, {
+        type: 'state',
+        state: this.controller.state,
+        youId: att.playerId,
+      });
+    }
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    const upgradeHeader = request.headers.get('Upgrade');
+    if (!upgradeHeader || upgradeHeader.toLowerCase() !== 'websocket') {
+      return new Response('WebSocket upgrade required', { status: 426 });
+    }
+
+    const url = new URL(request.url);
+    const match = url.pathname.match(/^\/api\/rooms\/([A-Za-z0-9]{4,8})\/ws$/);
+    if (!match) {
+      return new Response('Invalid room path', { status: 400 });
+    }
+
+    const roomCode = normalizeRoomCode(match[1]);
+    if (!isValidRoomCode(roomCode)) {
+      return new Response('Invalid room code', { status: 400 });
+    }
+
+    await this.ensureHydrated(roomCode);
+
+    if (this.ctx.getWebSockets().length >= MAX_SOCKETS_PER_ROOM) {
+      return new Response('Room connection limit reached', { status: 429 });
+    }
+
+    const pair = new WebSocketPair();
+    const client = pair[0];
+    const server = pair[1];
+
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment({ playerId: null } satisfies SocketAttachment);
+
+    const responseInit: CFResponseInit = {
+      status: 101,
+      webSocket: client,
+    };
+    return new Response(null, responseInit);
+  }
+
+  async webSocketMessage(ws: CFWebSocket, message: string | ArrayBuffer) {
+    await this.ensureHydrated();
+
+    if (typeof message !== 'string') {
+      safeSend(ws, { type: 'error', message: 'Format de message non supporté.' });
+      return;
+    }
+    if (message.length > MAX_WS_PAYLOAD_BYTES) {
+      safeSend(ws, { type: 'error', message: 'Message trop volumineux.' });
+      return;
+    }
+
+    const parsed = parseClientMessage(message);
+    if (!parsed) {
+      safeSend(ws, { type: 'error', message: 'Action invalide.' });
+      return;
+    }
+
+    if (parsed.type === 'ping') {
+      safeSend(ws, { type: 'pong' });
+      return;
+    }
+
+    const attachment = (ws.deserializeAttachment() as SocketAttachment | null) ?? {
+      playerId: null,
+    };
+
+    if (parsed.type === 'join') {
+      const joined = this.controller.handleJoin(parsed.token, parsed.name);
+      if (!joined.ok) {
+        safeSend(ws, { type: 'error', message: joined.error });
+        return;
+      }
+
+      // Close any stale socket belonging to the exact same player (e.g. page refresh)
+      for (const other of this.ctx.getWebSockets()) {
+        if (other === ws) continue;
+        const otherAtt = other.deserializeAttachment() as SocketAttachment | null;
+        if (otherAtt?.playerId === joined.playerId) {
+          other.serializeAttachment({ playerId: null } satisfies SocketAttachment);
+          try {
+            other.close(1000, 'Reconnected');
+          } catch {
+            // ignore
+          }
+        }
+      }
+
+      ws.serializeAttachment({ playerId: joined.playerId } satisfies SocketAttachment);
+      this.syncConnectionsFromSockets();
+      await this.persistAndScheduleCleanup();
+      this.broadcastState();
+      return;
+    }
+
+    if (!attachment.playerId) {
+      safeSend(ws, { type: 'error', message: 'Rejoins d’abord le salon.' });
+      return;
+    }
+
+    const result = this.controller.handleAction(attachment.playerId, parsed);
+    if (result.error) {
+      safeSend(ws, { type: 'error', message: result.error });
+      return;
+    }
+
+    if (result.kickedPlayerId) {
+      for (const other of this.ctx.getWebSockets()) {
+        const otherAtt = other.deserializeAttachment() as SocketAttachment | null;
+        if (otherAtt?.playerId === result.kickedPlayerId) {
+          safeSend(other, {
+            type: 'kicked',
+            message: 'L’hôte t’a retiré du salon.',
+          });
+          other.serializeAttachment({ playerId: null } satisfies SocketAttachment);
+          try {
+            other.close(4001, 'Kicked');
+          } catch {
+            // ignore
+          }
+        }
+      }
+    }
+
+    if (parsed.type === 'leave') {
+      ws.serializeAttachment({ playerId: null } satisfies SocketAttachment);
+      try {
+        ws.close(1000, 'Left room');
+      } catch {
+        // ignore
+      }
+    }
+
+    if (result.changed) {
+      await this.persistAndScheduleCleanup();
+      this.broadcastState();
+    }
+  }
+
+  async webSocketClose(ws: CFWebSocket) {
+    await this.handleSocketDrop(ws);
+  }
+
+  async webSocketError(ws: CFWebSocket) {
+    await this.handleSocketDrop(ws);
+  }
+
+  private async handleSocketDrop(ws: CFWebSocket) {
+    await this.ensureHydrated();
+    const att = ws.deserializeAttachment() as SocketAttachment | null;
+    if (!att?.playerId) return;
+
+    const playerId = att.playerId;
+    ws.serializeAttachment({ playerId: null } satisfies SocketAttachment);
+
+    const stillOpenElsewhere = this.ctx.getWebSockets().some((other) => {
+      if (other === ws) return false;
+      const otherAtt = other.deserializeAttachment() as SocketAttachment | null;
+      return otherAtt?.playerId === playerId;
+    });
+
+    if (!stillOpenElsewhere) {
+      this.controller.handleDisconnect(playerId);
+      await this.persistAndScheduleCleanup();
+      this.broadcastState();
+    }
+  }
+
+  async alarm() {
+    // Clean up abandoned room state once all sockets are gone
+    if (this.ctx.getWebSockets().length === 0) {
+      await this.ctx.storage.delete(ROOM_STORAGE_KEY);
+      this.hydrated = false;
+    } else {
+      await this.ctx.storage.setAlarm(Date.now() + ROOM_IDLE_TTL_MS);
+    }
+  }
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+
+    // Health endpoint
+    if (url.pathname === '/api/health') {
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'no-store',
+        },
+      });
+    }
+
+    // Real-time WebSocket rooms routed to SQLite Durable Object
+    const wsMatch = url.pathname.match(/^\/api\/rooms\/([A-Za-z0-9]{4,8})\/ws$/);
+    if (wsMatch) {
+      const code = normalizeRoomCode(wsMatch[1]);
+      if (!isValidRoomCode(code)) {
+        return new Response('Code de salon invalide', { status: 400 });
+      }
+      const id = env.TRIMAN_ROOMS.idFromName(code);
+      const stub = env.TRIMAN_ROOMS.get(id);
+      return stub.fetch(request);
+    }
+
+    // Serve static PWA assets & apply strict security + cache headers
+    const assetResponse = await env.ASSETS.fetch(request);
+    const headers = new Headers(assetResponse.headers);
+
+    for (const [key, value] of Object.entries(SECURITY_HEADERS)) {
+      headers.set(key, value);
+    }
+
+    if (NO_CACHE_PATHS.has(url.pathname)) {
+      headers.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+    } else if (url.pathname === '/manifest.webmanifest') {
+      headers.set('Cache-Control', 'no-cache, must-revalidate');
+    } else if (url.pathname.startsWith('/assets/')) {
+      headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+    }
+
+    return new Response(assetResponse.body, {
+      status: assetResponse.status,
+      statusText: assetResponse.statusText,
+      headers,
+    });
+  },
+};

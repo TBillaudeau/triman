@@ -3,8 +3,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { BarChart3, BookOpen, Dices, FlipVertical2, RotateCcw, Users } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Check,
+  Copy,
+  FlipVertical2,
+  LogOut,
+  RotateCcw,
+} from 'lucide-react';
 import {
   DEFAULT_HOUSE_RULES,
   DEFAULT_PLAYER_NAMES,
@@ -29,8 +35,9 @@ import {
   playTrimanChime,
   triggerTapHaptic,
 } from './utils/sound';
-import { AppLogo } from './components/AppLogo';
+import { AppHeader, MobileBottomBar, MobileNavTab } from './components/AppNavbar';
 import { SetupScreen } from './components/SetupScreen';
+import { OnlineLobby } from './components/OnlineLobby';
 import { GameTable, preloadDiceTray } from './components/GameTable';
 import { PlayersPanel } from './components/PlayersPanel';
 import { RulesPanel } from './components/RulesPanel';
@@ -38,12 +45,12 @@ import { StatsPanel } from './components/StatsPanel';
 import {
   MobilePWAInstallPopup,
   OfflineIndicator,
-  PWAInstallButton,
   PWAUpdateToast,
 } from './components/PWAControls';
 import { useWakeLock } from './hooks/useWakeLock';
+import { useOnlineRoom } from './hooks/useOnlineRoom';
 
-type MobileTab = 'table' | 'players' | 'rules' | 'stats';
+type MobileTab = MobileNavTab;
 type DesktopSideTab = 'players' | 'rules' | 'stats';
 
 export default function App() {
@@ -70,7 +77,7 @@ export default function App() {
     initial.current?.houseRules ?? DEFAULT_HOUSE_RULES
   );
 
-  // Live 3D animation & turn resolution state
+  // Live 3D animation & turn resolution state (Local mode)
   const [isRolling, setIsRolling] = useState(false);
   const [rollTrigger, setRollTrigger] = useState(0);
   const [lastPickEffect, setLastPickEffect] = useState<RollEffect | null>(null);
@@ -81,14 +88,22 @@ export default function App() {
   const [mobileTab, setMobileTab] = useState<MobileTab>('table');
   const [desktopSideTab, setDesktopSideTab] = useState<DesktopSideTab>('players');
   const [faceToFace, setFaceToFace] = useState(false);
+  const [copiedRoomCode, setCopiedRoomCode] = useState(false);
 
-  // Keep mobile screen awake while a game is active
-  useWakeLock(phase !== 'SETUP');
+  // Online multiplayer room state (100% Cloudflare Workers + Durable Objects)
+  const online = useOnlineRoom(houseRules.soundEnabled);
+  const onlineState = online.displayState;
+  const isOnlineActive = Boolean(onlineState && online.youId);
+  const isOnlineLobby = Boolean(isOnlineActive && onlineState?.phase === 'LOBBY');
+  const isOnlineGame = Boolean(isOnlineActive && onlineState && onlineState.phase !== 'LOBBY');
+
+  // Keep mobile screen awake while a game or lobby is active
+  useWakeLock(isOnlineActive || phase !== 'SETUP');
 
   const rollTimerRef = useRef<number | null>(null);
   const lastShakeRef = useRef<number>(0);
 
-  // Persist game state locally for offline resilience
+  // Persist local game state for offline resilience
   useEffect(() => {
     savePersistedState({
       phase,
@@ -111,9 +126,9 @@ export default function App() {
     };
   }, []);
 
-  // Preload 3D dice chunk off the critical path while user sets up players
+  // Preload 3D dice chunk off the critical path while setting up or waiting in lobby
   useEffect(() => {
-    if (phase !== 'SETUP') return;
+    if (phase !== 'SETUP' && !isOnlineLobby) return;
     const win = window as Window & {
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
       cancelIdleCallback?: (id: number) => void;
@@ -124,7 +139,17 @@ export default function App() {
     }
     const timer = window.setTimeout(() => preloadDiceTray(), 600);
     return () => window.clearTimeout(timer);
-  }, [phase]);
+  }, [phase, isOnlineLobby]);
+
+  // Reset mobile tab to dice table when transitioning from Online Lobby into game
+  const prevOnlinePhaseRef = useRef(onlineState?.phase ?? null);
+  useEffect(() => {
+    const nextPhase = onlineState?.phase ?? null;
+    if (prevOnlinePhaseRef.current === 'LOBBY' && nextPhase && nextPhase !== 'LOBBY') {
+      setMobileTab('table');
+    }
+    prevOnlinePhaseRef.current = nextPhase;
+  }, [onlineState?.phase]);
 
   const safeIndex = Math.min(currentPlayerIndex, Math.max(0, players.length - 1));
   const currentPlayer = players[safeIndex];
@@ -268,7 +293,6 @@ export default function App() {
         });
         setCurrentPlayerIndex((safeIndex + 1) % players.length);
       } else if (!evaluation.keepsDice) {
-        // Advance turn if nothing happened
         setCurrentPlayerIndex((safeIndex + 1) % players.length);
       }
 
@@ -291,7 +315,7 @@ export default function App() {
     [phase, players, safeIndex, trimanId, houseRules, round]
   );
 
-  const handleRollVirtual = useCallback(() => {
+  const handleRollLocal = useCallback(() => {
     if (isRolling || phase === 'SETUP') return;
 
     // Auto-skip optional tracking prompts when the player rolls again
@@ -317,23 +341,45 @@ export default function App() {
     applyRollResult,
   ]);
 
+  // Unified game state values across Local & Online modes
+  const onlineSafeIndex = onlineState
+    ? Math.min(onlineState.currentPlayerIndex, Math.max(0, onlineState.players.length - 1))
+    : 0;
+  const onlineActivePlayer = onlineState?.players[onlineSafeIndex] ?? null;
+  const isOnlineHost = Boolean(isOnlineActive && onlineState?.hostId === online.youId);
+  const isOnlineYouTurn = Boolean(
+    isOnlineGame && onlineActivePlayer && onlineActivePlayer.id === online.youId
+  );
+  const canRollNow = isOnlineGame
+    ? isOnlineYouTurn && !online.isRolling && online.status === 'connected'
+    : phase !== 'SETUP' && !isRolling;
+
+  const handleActiveRoll = useCallback(() => {
+    if (!canRollNow) return;
+    if (isOnlineGame) {
+      online.rollDice();
+    } else {
+      handleRollLocal();
+    }
+  }, [canRollNow, isOnlineGame, online, handleRollLocal]);
+
   // Desktop Spacebar shortcut for fast table play
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (phase === 'SETUP') return;
+      if (!canRollNow) return;
       if (e.code !== 'Space') return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'BUTTON') return;
       e.preventDefault();
-      handleRollVirtual();
+      handleActiveRoll();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [phase, handleRollVirtual]);
+  }, [canRollNow, handleActiveRoll]);
 
   // Mobile Shake-to-Roll via DeviceMotionEvent
   useEffect(() => {
-    if (!houseRules.shakeToRoll || phase === 'SETUP') return;
+    if (!houseRules.shakeToRoll || !canRollNow) return;
 
     const handleMotion = (event: DeviceMotionEvent) => {
       const acc = event.accelerationIncludingGravity;
@@ -342,15 +388,25 @@ export default function App() {
       const now = Date.now();
       if (total > 32 && now - lastShakeRef.current > 1200) {
         lastShakeRef.current = now;
-        handleRollVirtual();
+        handleActiveRoll();
       }
     };
 
     window.addEventListener('devicemotion', handleMotion);
     return () => window.removeEventListener('devicemotion', handleMotion);
-  }, [houseRules.shakeToRoll, phase, handleRollVirtual]);
+  }, [houseRules.shakeToRoll, canRollNow, handleActiveRoll]);
 
-  // Launch handlers from Setup
+  // Connected map for PlayersPanel in Online Mode
+  const connectedMap = useMemo(() => {
+    if (!onlineState) return undefined;
+    const map: Record<string, boolean> = {};
+    for (const p of onlineState.players) {
+      map[p.id] = p.connected;
+    }
+    return map;
+  }, [onlineState]);
+
+  // Launch handlers from Setup (Local)
   const cleanPlayersForStart = () =>
     players
       .map((p) => ({ ...p, name: p.name.trim() }))
@@ -384,7 +440,7 @@ export default function App() {
     setPhase('SETUP');
   };
 
-  const handleConfirmDistribution = (allocations: Record<string, number>) => {
+  const handleConfirmDistributionLocal = (allocations: Record<string, number>) => {
     const totalGiven = Object.values(allocations).reduce((sum, n) => sum + n, 0);
     if (totalGiven > 0) {
       setPlayers((prev) =>
@@ -398,7 +454,7 @@ export default function App() {
     setPendingDistributeSips(0);
   };
 
-  const handlePickSlowest = (loserId: string) => {
+  const handlePickSlowestLocal = (loserId: string) => {
     setPlayers((prev) =>
       prev.map((p) =>
         p.id === loserId ? { ...p, sipsTaken: p.sipsTaken + 1 } : p
@@ -407,7 +463,7 @@ export default function App() {
     setPendingSlowestPrompt(null);
   };
 
-  const handleResetScores = () => {
+  const handleResetScoresLocal = () => {
     setPlayers((prev) =>
       prev.map((p) => ({
         ...p,
@@ -423,7 +479,42 @@ export default function App() {
     setLastEvaluation(null);
   };
 
-  if (phase === 'SETUP') {
+  const handleCopyRoomInvite = async () => {
+    if (!onlineState) return;
+    triggerTapHaptic(houseRules.soundEnabled);
+    const inviteUrl = `${window.location.origin}${window.location.pathname}?room=${onlineState.roomCode}`;
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      setCopiedRoomCode(true);
+      window.setTimeout(() => setCopiedRoomCode(false), 2000);
+    } catch {
+      // ignore
+    }
+  };
+
+  // Online Waiting Lobby view
+  if (isOnlineLobby && onlineState && online.youId) {
+    return (
+      <>
+        <OfflineIndicator />
+        <PWAUpdateToast />
+        <OnlineLobby
+          state={onlineState}
+          youId={online.youId}
+          status={online.status}
+          soundEnabled={houseRules.soundEnabled}
+          onStartGame={online.startGame}
+          onMovePlayer={online.movePlayer}
+          onKickPlayer={online.kickPlayer}
+          onLeave={online.leaveRoom}
+        />
+        <MobilePWAInstallPopup hasBottomNav={false} />
+      </>
+    );
+  }
+
+  // Setup Screen (Local or Online Join/Create)
+  if (!isOnlineGame && phase === 'SETUP') {
     return (
       <>
         <OfflineIndicator />
@@ -432,11 +523,99 @@ export default function App() {
           players={players}
           onChangePlayers={setPlayers}
           onStartPickTriman={handleStartPickTriman}
+          onlineStatus={online.status}
+          onlineError={online.error}
+          onClearOnlineError={online.clearError}
+          onCreateOnlineRoom={online.createRoom}
+          onJoinOnlineRoom={online.joinRoom}
+          soundEnabled={houseRules.soundEnabled}
         />
         <MobilePWAInstallPopup hasBottomNav={false} />
       </>
     );
   }
+
+  // Active Game State (Unified Local or Online)
+  const activePhase: GamePhase =
+    isOnlineGame && onlineState
+      ? onlineState.phase === 'PICK_TRIMAN'
+        ? 'PICK_TRIMAN'
+        : 'PLAYING'
+      : phase;
+  const activePlayers: Player[] =
+    isOnlineGame && onlineState ? onlineState.players : players;
+  const activeIndex = isOnlineGame ? onlineSafeIndex : safeIndex;
+  const activeTrimanId =
+    isOnlineGame && onlineState ? onlineState.trimanId : trimanId;
+  const activeRound = isOnlineGame && onlineState ? onlineState.round : round;
+  const activeDice = isOnlineGame ? online.liveDice : dice;
+  const activeRollTrigger = isOnlineGame ? online.rollTrigger : rollTrigger;
+  const activeIsRolling = isOnlineGame ? online.isRolling : isRolling;
+  const activeLastPickEffect =
+    isOnlineGame && onlineState ? onlineState.lastPickEffect : lastPickEffect;
+  const activeLastEvaluation =
+    isOnlineGame && onlineState ? onlineState.lastEvaluation : lastEvaluation;
+  const activePendingDistributeSips =
+    isOnlineGame && onlineState
+      ? onlineState.pendingDistributeSips
+      : pendingDistributeSips;
+  const activePendingSlowestPrompt =
+    isOnlineGame && onlineState
+      ? onlineState.pendingSlowestPrompt
+      : pendingSlowestPrompt;
+  const activeHistory = isOnlineGame && onlineState ? onlineState.history : history;
+  const activeHouseRules: HouseRules =
+    isOnlineGame && onlineState
+      ? {
+          ...onlineState.houseRules,
+          soundEnabled: houseRules.soundEnabled,
+          shakeToRoll: houseRules.shakeToRoll,
+        }
+      : houseRules;
+
+  const pendingOwnerId =
+    isOnlineGame && onlineState
+      ? onlineState.pendingDistributeSips > 0
+        ? onlineState.pendingDistributeByPlayerId
+        : onlineState.pendingSlowestByPlayerId
+      : null;
+  const canResolvePending = isOnlineGame
+    ? Boolean(pendingOwnerId === online.youId || isOnlineHost)
+    : true;
+  const pendingResolverOwnerName = pendingOwnerId
+    ? activePlayers.find((p) => p.id === pendingOwnerId)?.name ?? null
+    : null;
+
+  const handleUpdateRules = (patch: Partial<HouseRules>) => {
+    const localPatch: Partial<HouseRules> = {};
+    if (typeof patch.soundEnabled === 'boolean') {
+      localPatch.soundEnabled = patch.soundEnabled;
+    }
+    if (typeof patch.shakeToRoll === 'boolean') {
+      localPatch.shakeToRoll = patch.shakeToRoll;
+    }
+
+    if (isOnlineGame) {
+      if (Object.keys(localPatch).length > 0) {
+        setHouseRules((prev) => ({ ...prev, ...localPatch }));
+      }
+      const sharedPatch: Partial<HouseRules> = {};
+      if (typeof patch.trimanFreesOnThree === 'boolean') {
+        sharedPatch.trimanFreesOnThree = patch.trimanFreesOnThree;
+      }
+      if (typeof patch.sumThreeCounts === 'boolean') {
+        sharedPatch.sumThreeCounts = patch.sumThreeCounts;
+      }
+      if (patch.elevenRule === 'roller' || patch.elevenRule === 'nose') {
+        sharedPatch.elevenRule = patch.elevenRule;
+      }
+      if (Object.keys(sharedPatch).length > 0 && isOnlineHost) {
+        online.updateRules(sharedPatch);
+      }
+    } else {
+      setHouseRules((prev) => ({ ...prev, ...patch }));
+    }
+  };
 
   return (
     <div className="min-h-dvh lg:h-dvh text-[#F3EFE4] flex flex-col">
@@ -444,57 +623,92 @@ export default function App() {
       <PWAUpdateToast />
       <MobilePWAInstallPopup hasBottomNav />
 
-      {/* Liquid Glass Deep Emerald Header */}
-      <header className="sticky top-0 z-30 shrink-0 bg-[#040F0A]/74 pt-safe px-safe backdrop-blur-2xl backdrop-saturate-150 border-b border-white/[0.08] shadow-[inset_0_-1px_0_rgba(181,136,44,0.08)]">
-        <div className="mx-auto flex h-12 sm:h-14 max-w-6xl items-center justify-between gap-2 px-3 sm:px-6">
-          <button
-            type="button"
-            onClick={() => setMobileTab('table')}
-            aria-label="Triman — Table de jeu"
-            className="flex items-center gap-2 whitespace-nowrap shrink-0 text-left"
-          >
-            <AppLogo size="md" />
-            <span className="hidden min-[375px]:inline font-display text-base sm:text-lg font-extrabold tracking-tight text-[#F3EFE4]">
-              Triman
-            </span>
-          </button>
+      <AppHeader
+        onBrandClick={() => {
+          triggerTapHaptic(houseRules.soundEnabled);
+          setMobileTab('table');
+        }}
+        hideInstallOnMobile
+        actions={
+          isOnlineGame && onlineState ? (
+            <>
+              <button
+                type="button"
+                onClick={handleCopyRoomInvite}
+                aria-label={`Copier le lien du salon ${onlineState.roomCode}`}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#B5882C]/15 px-2.5 sm:px-3 font-mono text-xs font-bold tracking-[0.12em] text-[#B5882C] ring-1 ring-[#B5882C]/30 hover:bg-[#B5882C]/22 active:scale-[0.96] transition-all whitespace-nowrap shrink-0"
+              >
+                {copiedRoomCode ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-[#4EC592] shrink-0" aria-hidden="true" />
+                    <span className="font-sans tracking-normal text-[#4EC592]">Copié</span>
+                  </>
+                ) : (
+                  <>
+                    <span>{onlineState.roomCode}</span>
+                    <Copy className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden="true" />
+                  </>
+                )}
+              </button>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <PWAInstallButton />
+              <button
+                type="button"
+                onClick={() => {
+                  triggerTapHaptic(houseRules.soundEnabled);
+                  online.leaveRoom();
+                }}
+                aria-label="Quitter le salon"
+                className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center gap-1.5 rounded-lg bg-white/[0.06] px-2.5 sm:px-3 text-xs font-semibold text-[#F3EFE4] ring-1 ring-white/[0.1] hover:bg-white/[0.11] active:scale-[0.96] transition-all whitespace-nowrap shrink-0"
+              >
+                <LogOut className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="hidden sm:inline">Quitter</span>
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerTapHaptic(houseRules.soundEnabled);
+                  setFaceToFace((v) => !v);
+                  setMobileTab('table');
+                }}
+                aria-pressed={faceToFace}
+                className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 sm:px-3 text-xs font-semibold transition-all active:scale-[0.96] whitespace-nowrap shrink-0 ${
+                  faceToFace
+                    ? 'bg-[#B5882C] text-[#040F0A]'
+                    : 'bg-white/[0.06] text-[#F3EFE4] ring-1 ring-white/[0.1] hover:bg-white/[0.11]'
+                }`}
+              >
+                <FlipVertical2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Face à face</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                triggerTapHaptic(houseRules.soundEnabled);
-                setFaceToFace((v) => !v);
-                setMobileTab('table');
-              }}
-              aria-pressed={faceToFace}
-              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 sm:px-3 text-xs font-semibold transition-all active:scale-[0.97] whitespace-nowrap shrink-0 ${
-                faceToFace
-                  ? 'bg-[#B5882C] text-[#040F0A]'
-                  : 'bg-white/[0.05] text-[#F3EFE4] ring-1 ring-white/[0.09] hover:bg-white/[0.1]'
-              }`}
-            >
-              <FlipVertical2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>Face à face</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleBackToSetup}
-              aria-label="Nouvelle partie"
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-white/[0.05] px-2.5 sm:px-3 text-xs font-semibold text-[#F3EFE4] ring-1 ring-white/[0.09] hover:bg-white/[0.1] active:scale-[0.97] transition-all whitespace-nowrap shrink-0"
-            >
-              <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span className="hidden sm:inline">Nouvelle</span>
-            </button>
-          </div>
-        </div>
-      </header>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerTapHaptic(houseRules.soundEnabled);
+                  handleBackToSetup();
+                }}
+                aria-label="Nouvelle partie"
+                className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center gap-1.5 rounded-lg bg-white/[0.06] px-2.5 sm:px-3 text-xs font-semibold text-[#F3EFE4] ring-1 ring-white/[0.1] hover:bg-white/[0.11] active:scale-[0.96] transition-all whitespace-nowrap shrink-0"
+              >
+                <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="hidden sm:inline">Nouvelle</span>
+              </button>
+            </>
+          )
+        }
+      />
 
       {/* Main Content */}
-      <main className="mx-auto w-full max-w-6xl flex-1 min-h-0 flex flex-col pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] pt-2.5 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] sm:pl-[max(1.5rem,env(safe-area-inset-left,0px))] sm:pr-[max(1.5rem,env(safe-area-inset-right,0px))] sm:pt-3.5 lg:py-5 lg:pb-6">
+      <main className="mx-auto w-full max-w-6xl flex-1 min-h-0 flex flex-col pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] pt-2.5 pb-[calc(4.5rem+env(safe-area-inset-bottom,0px))] sm:pl-[max(1.5rem,env(safe-area-inset-left,0px))] sm:pr-[max(1.5rem,env(safe-area-inset-right,0px))] sm:pt-3.5 lg:py-5 lg:pb-6">
+        {isOnlineGame && online.status === 'reconnecting' && (
+          <div className="mb-2 shrink-0 rounded-xl bg-[#B5882C]/14 px-3.5 py-2 text-center text-xs font-medium text-[#B5882C] ring-1 ring-[#B5882C]/30">
+            Reconnexion au salon en cours...
+          </div>
+        )}
+
         <div className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-12 lg:gap-6">
           {/* Dominant Game Table Column */}
           <div
@@ -503,25 +717,39 @@ export default function App() {
             }`}
           >
             <GameTable
-              phase={phase}
-              players={players}
-              currentPlayerIndex={safeIndex}
-              trimanId={trimanId}
-              round={round}
-              dice={dice}
-              rollTrigger={rollTrigger}
-              isRolling={isRolling}
-              faceToFace={faceToFace}
-              lastPickEffect={lastPickEffect}
-              lastEvaluation={lastEvaluation}
-              pendingDistributeSips={pendingDistributeSips}
-              pendingSlowestPrompt={pendingSlowestPrompt}
+              phase={activePhase}
+              players={activePlayers}
+              currentPlayerIndex={activeIndex}
+              trimanId={activeTrimanId}
+              round={activeRound}
+              dice={activeDice}
+              rollTrigger={activeRollTrigger}
+              isRolling={activeIsRolling}
+              faceToFace={isOnlineGame ? false : faceToFace}
+              lastPickEffect={activeLastPickEffect}
+              lastEvaluation={activeLastEvaluation}
+              pendingDistributeSips={activePendingDistributeSips}
+              pendingSlowestPrompt={activePendingSlowestPrompt}
               hiddenOnMobile={mobileTab !== 'table'}
               soundEnabled={houseRules.soundEnabled}
-              onRollVirtual={handleRollVirtual}
-              onConfirmDistribution={handleConfirmDistribution}
-              onPickSlowest={handlePickSlowest}
-              onSkipSlowest={() => setPendingSlowestPrompt(null)}
+              canRoll={canRollNow}
+              canResolvePending={canResolvePending}
+              pendingResolverOwnerName={pendingResolverOwnerName}
+              isYouTurn={isOnlineYouTurn}
+              onRollVirtual={handleActiveRoll}
+              onConfirmDistribution={
+                isOnlineGame ? online.distributeSips : handleConfirmDistributionLocal
+              }
+              onPickSlowest={
+                isOnlineGame
+                  ? (id) => online.pickSlowest(id)
+                  : handlePickSlowestLocal
+              }
+              onSkipSlowest={
+                isOnlineGame
+                  ? () => online.pickSlowest(null)
+                  : () => setPendingSlowestPrompt(null)
+              }
             />
           </div>
 
@@ -568,11 +796,23 @@ export default function App() {
               }
             >
               <PlayersPanel
-                players={players}
-                currentPlayerIndex={safeIndex}
-                trimanId={trimanId}
-                onAddPlayer={(name) => setPlayers((prev) => [...prev, createPlayer(name)])}
+                players={activePlayers}
+                currentPlayerIndex={activeIndex}
+                trimanId={activeTrimanId}
+                onlineMode={isOnlineGame}
+                isHost={isOnlineHost}
+                hostId={onlineState?.hostId ?? null}
+                youId={online.youId}
+                connectedMap={connectedMap}
+                onBackToLobby={isOnlineGame ? online.backToLobby : undefined}
+                onAddPlayer={(name) =>
+                  setPlayers((prev) => [...prev, createPlayer(name)])
+                }
                 onRemovePlayer={(id) => {
+                  if (isOnlineGame) {
+                    online.kickPlayer(id);
+                    return;
+                  }
                   setPlayers((prev) => {
                     if (prev.length <= 2) return prev;
                     const next = prev.filter((p) => p.id !== id);
@@ -583,6 +823,10 @@ export default function App() {
                   });
                 }}
                 onSetTriman={(id) => {
+                  if (isOnlineGame) {
+                    online.setTriman(id);
+                    return;
+                  }
                   setTrimanId(id);
                   if (phase === 'PICK_TRIMAN') setPhase('PLAYING');
                   setPlayers((prev) =>
@@ -592,7 +836,11 @@ export default function App() {
                   );
                 }}
                 onSelectTurn={(index) => {
-                  setCurrentPlayerIndex(index);
+                  if (isOnlineGame) {
+                    online.selectTurn(index);
+                  } else {
+                    setCurrentPlayerIndex(index);
+                  }
                   setMobileTab('table');
                 }}
               />
@@ -608,10 +856,9 @@ export default function App() {
               }
             >
               <RulesPanel
-                houseRules={houseRules}
-                onUpdateHouseRules={(patch) =>
-                  setHouseRules((prev) => ({ ...prev, ...patch }))
-                }
+                houseRules={activeHouseRules}
+                canEditSharedRules={!isOnlineGame || isOnlineHost}
+                onUpdateHouseRules={handleUpdateRules}
               />
             </div>
 
@@ -625,57 +872,25 @@ export default function App() {
               }
             >
               <StatsPanel
-                players={players}
-                trimanId={trimanId}
-                round={round}
-                history={history}
-                onResetScores={handleResetScores}
+                players={activePlayers}
+                trimanId={activeTrimanId}
+                round={activeRound}
+                history={activeHistory}
+                canReset={!isOnlineGame || isOnlineHost}
+                onResetScores={
+                  isOnlineGame ? online.resetScores : handleResetScoresLocal
+                }
               />
             </div>
           </aside>
         </div>
       </main>
 
-      {/* Low-Profile Architectural Mobile Dock */}
-      <div className="fixed inset-x-0 bottom-[calc(0.5rem+env(safe-area-inset-bottom,0px))] z-40 lg:hidden pointer-events-none pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))]">
-        <nav
-          aria-label="Navigation"
-          className="pointer-events-auto mx-auto w-full max-w-md rounded-2xl glass-dock ring-1 ring-[#B5882C]/20 p-1"
-        >
-          <div className="grid grid-cols-4 gap-1">
-            {(
-              [
-                { id: 'table', label: 'Jeu', icon: Dices },
-                { id: 'players', label: 'Joueurs', icon: Users },
-                { id: 'rules', label: 'Règles', icon: BookOpen },
-                { id: 'stats', label: 'Stats', icon: BarChart3 },
-              ] as const
-            ).map(({ id, label, icon: Icon }) => {
-              const active = mobileTab === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => {
-                    triggerTapHaptic(houseRules.soundEnabled);
-                    setMobileTab(id);
-                  }}
-                  className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl transition-all active:scale-[0.96] ${
-                    active
-                      ? 'bg-[#B5882C]/16 text-[#B5882C] ring-1 ring-[#B5882C]/26'
-                      : 'text-[#9AB5A6] hover:text-[#F3EFE4]'
-                  }`}
-                >
-                  <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
-                  <span className="text-[10px] font-semibold leading-none tracking-tight">
-                    {label}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </nav>
-      </div>
+      <MobileBottomBar
+        activeTab={mobileTab}
+        onSelectTab={setMobileTab}
+        soundEnabled={houseRules.soundEnabled}
+      />
     </div>
   );
 }

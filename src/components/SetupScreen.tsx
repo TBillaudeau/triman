@@ -1,21 +1,92 @@
-import React, { useState } from 'react';
-import { ArrowDown, ArrowUp, Dices, Plus, Trash2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Dices,
+  Globe,
+  Loader2,
+  Plus,
+  Smartphone,
+  Trash2,
+} from 'lucide-react';
 import { Player, createPlayer } from '../game/trimanEngine';
-import { AppLogo } from './AppLogo';
-import { PWAInstallButton } from './PWAControls';
+import { isValidRoomCode, normalizeRoomCode } from '../game/roomProtocol';
+import { OnlineConnectionStatus } from '../hooks/useOnlineRoom';
+import { triggerTapHaptic } from '../utils/sound';
+import { AppHeader } from './AppNavbar';
+
+const ONLINE_NAME_STORAGE_KEY = 'triman_online_name_v1';
+
+function getInitialRoomCodeFromUrl(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    const raw = new URLSearchParams(window.location.search).get('room') ?? '';
+    const clean = normalizeRoomCode(raw);
+    return isValidRoomCode(clean) ? clean : '';
+  } catch {
+    return '';
+  }
+}
+
+function getInitialOnlineName(fallback: string): string {
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const saved = window.localStorage.getItem(ONLINE_NAME_STORAGE_KEY);
+    if (saved && saved.trim().length > 0) return saved.trim().slice(0, 22);
+  } catch {
+    // ignore
+  }
+  return fallback;
+}
 
 interface SetupScreenProps {
   players: Player[];
   onChangePlayers: (players: Player[]) => void;
   onStartPickTriman: () => void;
+  onlineStatus: OnlineConnectionStatus;
+  onlineError: string | null;
+  onClearOnlineError: () => void;
+  onCreateOnlineRoom: (playerName: string) => void;
+  onJoinOnlineRoom: (roomCode: string, playerName: string) => void;
+  soundEnabled: boolean;
 }
 
 export const SetupScreen: React.FC<SetupScreenProps> = ({
   players,
   onChangePlayers,
   onStartPickTriman,
+  onlineStatus,
+  onlineError,
+  onClearOnlineError,
+  onCreateOnlineRoom,
+  onJoinOnlineRoom,
+  soundEnabled,
 }) => {
+  const initialInviteCode = getInitialRoomCodeFromUrl();
+  const [mode, setMode] = useState<'local' | 'online'>(
+    initialInviteCode ? 'online' : 'local'
+  );
   const [newName, setNewName] = useState('');
+  const [onlineName, setOnlineName] = useState(() =>
+    getInitialOnlineName(players[0]?.name ?? '')
+  );
+  const [joinCode, setJoinCode] = useState(initialInviteCode);
+
+  useEffect(() => {
+    if (onlineError) {
+      setMode('online');
+    }
+  }, [onlineError]);
+
+  const persistOnlineName = (val: string) => {
+    setOnlineName(val);
+    if (onlineError) onClearOnlineError();
+    try {
+      window.localStorage.setItem(ONLINE_NAME_STORAGE_KEY, val.trim().slice(0, 22));
+    } catch {
+      // ignore
+    }
+  };
 
   const handleAddPlayer = (e: React.FormEvent) => {
     e.preventDefault();
@@ -43,123 +114,262 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
     onChangePlayers(next);
   };
 
-  const canStart = players.filter((p) => p.name.trim().length > 0).length >= 2;
+  const handleCreateSubmit = () => {
+    triggerTapHaptic(soundEnabled);
+    onCreateOnlineRoom(onlineName);
+  };
+
+  const handleJoinSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    triggerTapHaptic(soundEnabled);
+    onJoinOnlineRoom(joinCode, onlineName);
+  };
+
+  const canStartLocal = players.filter((p) => p.name.trim().length > 0).length >= 2;
+  const isBusy = onlineStatus === 'connecting' || onlineStatus === 'reconnecting';
+  const cleanOnlineName = onlineName.trim();
+  const cleanJoinCode = normalizeRoomCode(joinCode);
 
   return (
     <div className="min-h-dvh text-[#F3EFE4] flex flex-col">
-      <header className="sticky top-0 z-30 bg-[#040F0A]/74 pt-safe px-safe backdrop-blur-2xl backdrop-saturate-150 border-b border-white/[0.08] shadow-[inset_0_-1px_0_rgba(181,136,44,0.08)]">
-        <div className="mx-auto flex h-12 sm:h-14 max-w-6xl items-center justify-between gap-2 px-3 sm:px-6">
-          <div className="flex items-center gap-2 whitespace-nowrap shrink-0">
-            <AppLogo size="md" />
-            <span className="font-display text-base sm:text-lg font-extrabold tracking-tight text-[#F3EFE4]">
-              Triman
-            </span>
-          </div>
-          <PWAInstallButton />
-        </div>
-      </header>
+      <AppHeader />
 
       <main className="mx-auto w-full max-w-5xl flex-1 pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] pt-4 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] sm:pl-[max(1.5rem,env(safe-area-inset-left,0px))] sm:pr-[max(1.5rem,env(safe-area-inset-right,0px))] sm:py-10 flex items-start sm:items-center justify-center">
         <div className="w-full grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
-          {/* Player Roster */}
+          {/* Main Setup Card */}
           <section className="rounded-2xl glass-surface ring-1 ring-[#B5882C]/16 p-5 sm:p-6 lg:col-span-7">
-            <div className="flex items-baseline justify-between gap-3">
-              <div>
-                <h1 className="font-display text-2xl font-extrabold tracking-tight text-[#F3EFE4]">
-                  Autour de la table
-                </h1>
-                <p className="mt-0.5 text-xs text-[#9AB5A6]">
-                  Dans l’ordre des places pour le 7 (gauche) et le 9 (droite)
-                </p>
-              </div>
-              <span className="font-mono text-xs text-[#B5882C] tabular-nums shrink-0">
-                {players.length}/12
-              </span>
+            {/* Local vs Online Mode Switch */}
+            <div
+              role="tablist"
+              aria-label="Mode de jeu"
+              className="grid grid-cols-2 gap-1 rounded-xl bg-[#040D09]/75 ring-1 ring-white/[0.07] p-1 mb-5"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'local'}
+                onClick={() => {
+                  triggerTapHaptic(soundEnabled);
+                  setMode('local');
+                }}
+                className={`flex min-h-[38px] items-center justify-center gap-2 rounded-lg text-xs sm:text-sm font-semibold transition-all ${
+                  mode === 'local'
+                    ? 'bg-[#B5882C]/18 text-[#B5882C] ring-1 ring-[#B5882C]/30'
+                    : 'text-[#9AB5A6] hover:text-[#F3EFE4]'
+                }`}
+              >
+                <Smartphone className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Local</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'online'}
+                onClick={() => {
+                  triggerTapHaptic(soundEnabled);
+                  setMode('online');
+                }}
+                className={`flex min-h-[38px] items-center justify-center gap-2 rounded-lg text-xs sm:text-sm font-semibold transition-all ${
+                  mode === 'online'
+                    ? 'bg-[#B5882C]/18 text-[#B5882C] ring-1 ring-[#B5882C]/30'
+                    : 'text-[#9AB5A6] hover:text-[#F3EFE4]'
+                }`}
+              >
+                <Globe className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>En ligne</span>
+              </button>
             </div>
 
-            <form onSubmit={handleAddPlayer} className="mt-4 flex gap-2">
-              <label htmlFor="new-player-input" className="sr-only">
-                Ajouter un joueur
-              </label>
-              <input
-                id="new-player-input"
-                type="text"
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                maxLength={22}
-                placeholder="Ajouter un pote..."
-                className="min-h-[44px] flex-1 min-w-0 rounded-xl bg-[#040D09]/75 px-3.5 text-base sm:text-sm text-[#F3EFE4] placeholder:text-[#6E8F7F] ring-1 ring-white/[0.09] focus:outline-none focus:ring-[#B5882C]/60"
-              />
-              <button
-                type="submit"
-                disabled={!newName.trim() || players.length >= 12}
-                aria-label="Ajouter"
-                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-white/[0.06] text-[#B5882C] ring-1 ring-[#B5882C]/28 hover:bg-[#B5882C]/15 active:scale-[0.96] disabled:opacity-30 transition-all shrink-0"
-              >
-                <Plus className="h-5 w-5" />
-              </button>
-            </form>
-
-            <ul className="mt-4 rounded-xl bg-[#040D09]/60 ring-1 ring-white/[0.06] divide-y divide-white/[0.06] max-h-[42dvh] sm:max-h-[340px] overflow-y-auto">
-              {players.map((player, index) => (
-                <li
-                  key={player.id}
-                  className="flex items-center gap-2 px-3 py-1.5"
-                >
-                  <span className="w-5 text-center font-mono text-xs text-[#6E8F7F] tabular-nums shrink-0">
-                    {index + 1}
-                  </span>
-                  <input
-                    type="text"
-                    value={player.name}
-                    onChange={(e) => handleRenamePlayer(player.id, e.target.value)}
-                    aria-label={`Joueur ${index + 1}`}
-                    maxLength={22}
-                    className="min-h-[40px] flex-1 min-w-0 rounded-lg bg-transparent px-1.5 text-base font-medium text-[#F3EFE4] focus:bg-white/[0.06] focus:outline-none"
-                  />
-                  <div className="flex items-center gap-0.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => handleMove(index, -1)}
-                      disabled={index === 0}
-                      aria-label={`Monter ${player.name}`}
-                      className="flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg text-[#9AB5A6] hover:bg-white/[0.07] hover:text-[#F3EFE4] disabled:opacity-20 transition-colors"
-                    >
-                      <ArrowUp className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleMove(index, 1)}
-                      disabled={index === players.length - 1}
-                      aria-label={`Descendre ${player.name}`}
-                      className="flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg text-[#9AB5A6] hover:bg-white/[0.07] hover:text-[#F3EFE4] disabled:opacity-20 transition-colors"
-                    >
-                      <ArrowDown className="h-4 w-4" />
-                    </button>
-                    {players.length > 2 && (
-                      <button
-                        type="button"
-                        onClick={() => handleRemovePlayer(player.id)}
-                        aria-label={`Retirer ${player.name}`}
-                        className="flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg text-[#9AB5A6] hover:bg-[#F87171]/15 hover:text-[#F87171] transition-colors"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    )}
+            {mode === 'local' ? (
+              <>
+                <div className="flex items-baseline justify-between gap-3">
+                  <div>
+                    <h1 className="font-display text-2xl font-extrabold tracking-tight text-[#F3EFE4]">
+                      Autour de la table
+                    </h1>
+                    <p className="mt-0.5 text-xs text-[#9AB5A6]">
+                      Dans l’ordre des places pour le 7 (gauche) et le 9 (droite)
+                    </p>
                   </div>
-                </li>
-              ))}
-            </ul>
+                  <span className="font-mono text-xs text-[#B5882C] tabular-nums shrink-0">
+                    {players.length}/12
+                  </span>
+                </div>
 
-            <button
-              type="button"
-              disabled={!canStart}
-              onClick={onStartPickTriman}
-              className="mt-5 flex w-full min-h-[50px] items-center justify-center gap-2.5 rounded-xl bg-[#B5882C] px-5 text-base font-extrabold text-[#040F0A] hover:bg-[#C69838] active:scale-[0.985] disabled:opacity-35 transition-all"
-            >
-              <Dices className="h-5 w-5 shrink-0" aria-hidden="true" />
-              <span>Lancer</span>
-            </button>
+                <form onSubmit={handleAddPlayer} className="mt-4 flex gap-2">
+                  <label htmlFor="new-player-input" className="sr-only">
+                    Ajouter un joueur
+                  </label>
+                  <input
+                    id="new-player-input"
+                    type="text"
+                    value={newName}
+                    onChange={(e) => setNewName(e.target.value)}
+                    maxLength={22}
+                    placeholder="Ajouter un pote..."
+                    className="min-h-[44px] flex-1 min-w-0 rounded-xl bg-[#040D09]/75 px-3.5 text-base sm:text-sm text-[#F3EFE4] placeholder:text-[#6E8F7F] ring-1 ring-white/[0.09] focus:outline-none focus:ring-[#B5882C]/60"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!newName.trim() || players.length >= 12}
+                    aria-label="Ajouter"
+                    className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-white/[0.06] text-[#B5882C] ring-1 ring-[#B5882C]/28 hover:bg-[#B5882C]/15 active:scale-[0.96] disabled:opacity-30 transition-all shrink-0"
+                  >
+                    <Plus className="h-5 w-5" />
+                  </button>
+                </form>
+
+                <ul className="mt-4 rounded-xl bg-[#040D09]/60 ring-1 ring-white/[0.06] divide-y divide-white/[0.06] max-h-[42dvh] sm:max-h-[340px] overflow-y-auto">
+                  {players.map((player, index) => (
+                    <li
+                      key={player.id}
+                      className="flex items-center gap-2 px-3 py-1.5"
+                    >
+                      <span className="w-5 text-center font-mono text-xs text-[#6E8F7F] tabular-nums shrink-0">
+                        {index + 1}
+                      </span>
+                      <input
+                        type="text"
+                        value={player.name}
+                        onChange={(e) => handleRenamePlayer(player.id, e.target.value)}
+                        aria-label={`Joueur ${index + 1}`}
+                        maxLength={22}
+                        className="min-h-[40px] flex-1 min-w-0 rounded-lg bg-transparent px-1.5 text-base font-medium text-[#F3EFE4] focus:bg-white/[0.06] focus:outline-none"
+                      />
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleMove(index, -1)}
+                          disabled={index === 0}
+                          aria-label={`Monter ${player.name}`}
+                          className="flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg text-[#9AB5A6] hover:bg-white/[0.07] hover:text-[#F3EFE4] disabled:opacity-20 transition-colors"
+                        >
+                          <ArrowUp className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleMove(index, 1)}
+                          disabled={index === players.length - 1}
+                          aria-label={`Descendre ${player.name}`}
+                          className="flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg text-[#9AB5A6] hover:bg-white/[0.07] hover:text-[#F3EFE4] disabled:opacity-20 transition-colors"
+                        >
+                          <ArrowDown className="h-4 w-4" />
+                        </button>
+                        {players.length > 2 && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemovePlayer(player.id)}
+                            aria-label={`Retirer ${player.name}`}
+                            className="flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg text-[#9AB5A6] hover:bg-[#F87171]/15 hover:text-[#F87171] transition-colors"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+
+                <button
+                  type="button"
+                  disabled={!canStartLocal}
+                  onClick={onStartPickTriman}
+                  className="mt-5 flex w-full min-h-[50px] items-center justify-center gap-2.5 rounded-xl bg-[#B5882C] px-5 text-base font-extrabold text-[#040F0A] hover:bg-[#C69838] active:scale-[0.985] disabled:opacity-35 transition-all"
+                >
+                  <Dices className="h-5 w-5 shrink-0" aria-hidden="true" />
+                  <span>Lancer</span>
+                </button>
+              </>
+            ) : (
+              <div>
+                <div>
+                  <h1 className="font-display text-2xl font-extrabold tracking-tight text-[#F3EFE4]">
+                    Partie en ligne
+                  </h1>
+                  <p className="mt-0.5 text-xs text-[#9AB5A6]">
+                    Chacun joue sur son téléphone — dés 3D et scores synchronisés en direct
+                  </p>
+                </div>
+
+                {onlineError && (
+                  <p
+                    role="alert"
+                    className="mt-4 rounded-xl bg-[#F87171]/12 px-3.5 py-2.5 text-xs font-medium text-[#FCA5A5] ring-1 ring-[#F87171]/30"
+                  >
+                    {onlineError}
+                  </p>
+                )}
+
+                <div className="mt-4 space-y-1.5">
+                  <label
+                    htmlFor="online-player-name"
+                    className="block text-xs font-semibold text-[#9AB5A6]"
+                  >
+                    Ton prénom
+                  </label>
+                  <input
+                    id="online-player-name"
+                    type="text"
+                    value={onlineName}
+                    onChange={(e) => persistOnlineName(e.target.value)}
+                    maxLength={22}
+                    placeholder="Ex. Lucas"
+                    autoComplete="nickname"
+                    className="min-h-[46px] w-full rounded-xl bg-[#040D09]/75 px-3.5 text-base sm:text-sm font-medium text-[#F3EFE4] placeholder:text-[#6E8F7F] ring-1 ring-white/[0.09] focus:outline-none focus:ring-[#B5882C]/60"
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  disabled={!cleanOnlineName || isBusy}
+                  onClick={handleCreateSubmit}
+                  className="mt-4 flex w-full min-h-[50px] items-center justify-center gap-2.5 rounded-xl bg-[#B5882C] px-5 text-base font-extrabold text-[#040F0A] hover:bg-[#C69838] active:scale-[0.985] disabled:opacity-35 transition-all"
+                >
+                  {isBusy ? (
+                    <Loader2 className="h-5 w-5 animate-spin shrink-0" aria-hidden="true" />
+                  ) : (
+                    <Dices className="h-5 w-5 shrink-0" aria-hidden="true" />
+                  )}
+                  <span>{isBusy ? 'Connexion...' : 'Créer un salon'}</span>
+                </button>
+
+                <div className="my-5 flex items-center gap-3">
+                  <div className="h-px flex-1 bg-white/[0.08]" />
+                  <span className="text-[11px] font-medium uppercase tracking-wider text-[#6E8F7F]">
+                    ou rejoindre
+                  </span>
+                  <div className="h-px flex-1 bg-white/[0.08]" />
+                </div>
+
+                <form onSubmit={handleJoinSubmit} className="flex gap-2">
+                  <label htmlFor="online-room-code" className="sr-only">
+                    Code du salon
+                  </label>
+                  <input
+                    id="online-room-code"
+                    type="text"
+                    value={joinCode}
+                    onChange={(e) => {
+                      setJoinCode(normalizeRoomCode(e.target.value));
+                      if (onlineError) onClearOnlineError();
+                    }}
+                    maxLength={8}
+                    placeholder="CODE (EX. K7M4P)"
+                    autoCapitalize="characters"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    className="min-h-[46px] flex-1 min-w-0 rounded-xl bg-[#040D09]/75 px-3.5 font-mono text-base sm:text-sm font-bold tracking-[0.16em] uppercase text-[#F3EFE4] placeholder:font-sans placeholder:tracking-normal placeholder:font-normal placeholder:text-[#6E8F7F] ring-1 ring-white/[0.09] focus:outline-none focus:ring-[#B5882C]/60"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!cleanOnlineName || !isValidRoomCode(cleanJoinCode) || isBusy}
+                    className="min-h-[46px] rounded-xl bg-white/[0.07] px-4 sm:px-5 text-sm font-bold text-[#F3EFE4] ring-1 ring-[#B5882C]/30 hover:bg-[#B5882C]/16 hover:text-[#B5882C] active:scale-[0.97] disabled:opacity-35 transition-all whitespace-nowrap shrink-0"
+                  >
+                    Rejoindre
+                  </button>
+                </form>
+              </div>
+            )}
           </section>
 
           {/* Compact Rules Reference */}
