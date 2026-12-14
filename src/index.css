@@ -54,7 +54,7 @@
 
 @media (display-mode: standalone) {
   .pt-safe {
-    padding-top: calc(env(safe-area-inset-top, 0px) + 4px);
+    padding-top: calc(env(safe-area-inset-top, 0px) * 1.24);
   }
 }
 

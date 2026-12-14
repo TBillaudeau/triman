@@ -15,7 +15,6 @@ export default defineConfig({
         'icon.svg',
         'favicon-32x32.png',
         'apple-touch-icon.png',
-        'apple-touch-icon-precomposed.png',
         'pwa-192x192.png',
         'pwa-512x512.png',
         'pwa-maskable-512x512.png',
@@ -24,7 +23,7 @@ export default defineConfig({
         id: '/',
         name: 'Triman — Jeu de Dés',
         short_name: 'Triman',
-        description: 'Le classique jeu de dés Triman entre potes, jouable hors-ligne.',
+        description: 'Le classique jeu de dés Triman entre potes, jouable hors-ligne et en ligne.',
         lang: 'fr',
         theme_color: '#040F0A',
         background_color: '#040F0A',
@@ -34,12 +33,6 @@ export default defineConfig({
         scope: '/',
         categories: ['games', 'entertainment', 'social'],
         icons: [
-          {
-            src: '/apple-touch-icon.png',
-            sizes: '180x180',
-            type: 'image/png',
-            purpose: 'any',
-          },
           {
             src: '/pwa-192x192.png',
             sizes: '192x192',
