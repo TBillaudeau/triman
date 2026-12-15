@@ -23,14 +23,19 @@ const InstallGuideModal: React.FC<InstallGuideModalProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-md pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] pt-[max(0.75rem,env(safe-area-inset-top,0px))] pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] overflow-y-auto"
+      className="fixed inset-0 z-[9999] isolate flex items-end sm:items-center justify-center pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] pt-[max(0.75rem,env(safe-area-inset-top,0px))] pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] [transform:translate3d(0,0,0)]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="pwa-guide-title"
       onClick={onClose}
     >
+      {/* Separate backdrop layer prevents iOS Safari nested backdrop-filter compositing inversion */}
       <div
-        className="w-full max-w-sm max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl glass-surface p-5 text-[#F3EFE4] ring-1 ring-[#B5882C]/28 animate-sheet-up"
+        aria-hidden="true"
+        className="fixed inset-0 bg-black/75 backdrop-blur-sm"
+      />
+      <div
+        className="relative z-10 w-full max-w-sm max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl bg-[#071811] p-5 text-[#F3EFE4] ring-1 ring-[#B5882C]/35 shadow-[0_24px_60px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.1)] animate-sheet-up"
         onClick={(e) => e.stopPropagation()}
       >
         <div
@@ -186,51 +191,52 @@ export const MobilePWAInstallPopup: React.FC<MobilePWAInstallPopupProps> = ({
 
   return (
     <>
-      {createPortal(
-        <div
-          role="region"
-          aria-label="Installer l’application"
-          className={`fixed inset-x-0 z-50 lg:hidden pointer-events-none pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] ${
-            hasBottomNav
-              ? 'bottom-[calc(4rem+env(safe-area-inset-bottom,0px))]'
-              : 'bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))]'
-          }`}
-        >
-          <div className="pointer-events-auto mx-auto w-full max-w-md rounded-2xl glass-dock p-3 text-[#F3EFE4] ring-1 ring-[#B5882C]/24 animate-sheet-up">
-            <div className="flex items-center gap-2.5">
-              <AppLogo size="sm" />
+      {!showManualSteps &&
+        createPortal(
+          <div
+            role="region"
+            aria-label="Installer l’application"
+            className={`fixed inset-x-0 z-[9990] isolate lg:hidden pointer-events-none pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] [transform:translate3d(0,0,0)] ${
+              hasBottomNav
+                ? 'bottom-[calc(4rem+env(safe-area-inset-bottom,0px))]'
+                : 'bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))]'
+            }`}
+          >
+            <div className="pointer-events-auto mx-auto w-full max-w-md rounded-2xl bg-[#071811]/95 backdrop-blur-xl p-3 text-[#F3EFE4] ring-1 ring-[#B5882C]/30 shadow-[0_18px_44px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(181,136,44,0.22)] animate-sheet-up">
+              <div className="flex items-center gap-2.5">
+                <AppLogo size="sm" />
 
-              <div className="min-w-0 flex-1">
-                <p className="font-display text-sm font-bold leading-tight text-[#F3EFE4] truncate">
-                  Installer Triman
-                </p>
-                <p className="mt-0.5 text-[11px] sm:text-xs text-[#9AB5A6] truncate">
-                  Plein écran &amp; hors-ligne
-                </p>
+                <div className="min-w-0 flex-1">
+                  <p className="font-display text-sm font-bold leading-tight text-[#F3EFE4] truncate">
+                    Installer Triman
+                  </p>
+                  <p className="mt-0.5 text-[11px] sm:text-xs text-[#9AB5A6] truncate">
+                    Plein écran &amp; hors-ligne
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleInstallClick}
+                  className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg bg-[#B5882C] px-2.5 sm:px-3 text-xs font-extrabold text-[#040F0A] transition-all hover:bg-[#C69838] active:scale-[0.97] whitespace-nowrap shrink-0"
+                >
+                  <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Installer</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleDismiss}
+                  aria-label="Fermer la proposition d’installation"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[#9AB5A6] transition-colors hover:bg-white/[0.08] hover:text-[#F3EFE4]"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
               </div>
-
-              <button
-                type="button"
-                onClick={handleInstallClick}
-                className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg bg-[#B5882C] px-2.5 sm:px-3 text-xs font-extrabold text-[#040F0A] transition-all hover:bg-[#C69838] active:scale-[0.97] whitespace-nowrap shrink-0"
-              >
-                <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>Installer</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleDismiss}
-                aria-label="Fermer la proposition d’installation"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[#9AB5A6] transition-colors hover:bg-white/[0.08] hover:text-[#F3EFE4]"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
             </div>
-          </div>
-        </div>,
-        document.body
-      )}
+          </div>,
+          document.body
+        )}
 
       {showManualSteps && (
         <InstallGuideModal
@@ -251,7 +257,7 @@ export const OfflineIndicator: React.FC = () => {
   return createPortal(
     <div
       role="status"
-      className="fixed top-[calc(3.85rem+env(safe-area-inset-top,0px))] left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 rounded-lg glass-dock px-3 py-1.5 text-xs font-medium text-[#B5882C] ring-1 ring-[#B5882C]/30 whitespace-nowrap"
+      className="fixed top-[calc(3.85rem+env(safe-area-inset-top,0px))] left-1/2 -translate-x-1/2 z-[9980] flex items-center gap-2 rounded-lg glass-dock px-3 py-1.5 text-xs font-medium text-[#B5882C] ring-1 ring-[#B5882C]/30 whitespace-nowrap"
     >
       <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       <span>Hors-ligne</span>
@@ -277,7 +283,7 @@ export const PWAUpdateToast: React.FC = () => {
     <div
       role="status"
       aria-live="polite"
-      className="fixed top-[calc(3.85rem+env(safe-area-inset-top,0px))] inset-x-0 z-[60] pointer-events-none flex justify-center pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))]"
+      className="fixed top-[calc(3.85rem+env(safe-area-inset-top,0px))] inset-x-0 z-[9995] pointer-events-none flex justify-center pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))]"
     >
       <div className="pointer-events-auto inline-flex items-center gap-2.5 rounded-xl glass-dock px-3 py-2 text-xs text-[#F3EFE4] ring-1 ring-[#B5882C]/35 animate-verdict-enter">
         <span className="font-medium whitespace-nowrap">

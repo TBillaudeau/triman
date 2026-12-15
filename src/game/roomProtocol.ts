@@ -272,15 +272,20 @@ export class TrimanRoomController {
         }
         const safeIdx = this.getSafeCurrentIndex();
         const activePlayer = this.state.players[safeIdx];
-        if (!activePlayer || activePlayer.id !== playerId) {
-          return { changed: false, error: `C’est au tour de ${activePlayer?.name ?? 'un autre joueur'}.` };
+        const roller = this.state.players.find((p) => p.id === playerId);
+        if (!activePlayer || !roller) {
+          return { changed: false };
         }
         const now = Date.now();
         if (now - this.lastRollAt < MIN_ROLL_INTERVAL_MS) {
           return { changed: false };
         }
         this.lastRollAt = now;
-        this.applyAuthoritativeRoll(safeIdx);
+        if (activePlayer.id !== playerId) {
+          this.applyOutOfTurnPenalty(roller, activePlayer);
+        } else {
+          this.applyAuthoritativeRoll(safeIdx);
+        }
         return { changed: true };
       }
 
@@ -480,6 +485,65 @@ export class TrimanRoomController {
       this.state.pendingSlowestByPlayerId = null;
     }
     this.ensureValidHost();
+  }
+
+  private applyOutOfTurnPenalty(offender: OnlinePlayer, activePlayer: OnlinePlayer) {
+    const PENALTY_SIPS = 2;
+    const [d1, d2] = rollRandomDice();
+    this.state.dice = [d1, d2];
+    this.state.rollSeq += 1;
+    this.state.lastRollerId = offender.id;
+
+    this.state.players = this.state.players.map((p) =>
+      p.id === offender.id
+        ? {
+            ...p,
+            sipsTaken: p.sipsTaken + PENALTY_SIPS,
+            rollsCount: p.rollsCount + 1,
+          }
+        : p
+    );
+
+    if (this.state.phase === 'PICK_TRIMAN') {
+      this.state.lastPickEffect = {
+        id: `foul_${this.state.rollSeq}`,
+        type: 'out_of_turn',
+        title: `Pénalité ! ${offender.name} boit ${PENALTY_SIPS} gorgées`,
+        detail: `Ce n’était pas son tour`,
+        sips: PENALTY_SIPS,
+      };
+    } else {
+      this.state.lastEvaluation = {
+        dice: [d1, d2],
+        sum: d1 + d2,
+        isDouble: d1 === d2,
+        keepsDice: true,
+        effects: [
+          {
+            id: `foul_${this.state.rollSeq}`,
+            type: 'out_of_turn',
+            title: `Pénalité hors tour ! ${offender.name} boit ${PENALTY_SIPS} gorgées`,
+            detail: `C’était à ${activePlayer.name} de lancer.`,
+            sips: PENALTY_SIPS,
+          },
+        ],
+        immediateSipsByPlayer: { [offender.id]: PENALTY_SIPS },
+      };
+    }
+
+    this.state.history = [
+      {
+        id: `h_${Date.now()}_${this.state.rollSeq}`,
+        round: this.state.round,
+        rollerId: offender.id,
+        rollerName: offender.name,
+        dice: [d1, d2],
+        summary: `Pénalité hors tour : ${offender.name} boit ${PENALTY_SIPS} gorgées`,
+        keepsDice: false,
+        timestamp: Date.now(),
+      },
+      ...this.state.history.slice(0, 49),
+    ];
   }
 
   private applyAuthoritativeRoll(safeIdx: number) {

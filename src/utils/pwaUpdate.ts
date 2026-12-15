@@ -5,6 +5,7 @@ type UpdateListener = (updateAvailable: boolean) => void;
 let isInitialized = false;
 let updateReady = false;
 let reloading = false;
+let hadControllerAtBoot = false;
 let activeRegistration: ServiceWorkerRegistration | undefined;
 let applyUpdateFn: ((reloadPage?: boolean) => Promise<void>) | null = null;
 const listeners = new Set<UpdateListener>();
@@ -20,12 +21,17 @@ function triggerReloadOnce() {
   window.location.reload();
 }
 
+function activateWaitingWorker(registration: ServiceWorkerRegistration) {
+  if (registration.waiting) {
+    registration.waiting.postMessage({ type: 'SKIP_WAITING' });
+    return true;
+  }
+  return false;
+}
+
 function checkForUpdate() {
   if (!activeRegistration) return;
-  if (activeRegistration.waiting) {
-    notify(true);
-    return;
-  }
+  if (activateWaitingWorker(activeRegistration)) return;
   activeRegistration.update().catch(() => {});
 }
 
@@ -34,8 +40,11 @@ export function initPWAUpdater() {
   isInitialized = true;
 
   if ('serviceWorker' in navigator) {
+    hadControllerAtBoot = Boolean(navigator.serviceWorker.controller);
+
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (updateReady) {
+      // Automatically reload when a newer SW replaces an older active SW (never on first-ever visit)
+      if (hadControllerAtBoot || updateReady) {
         triggerReloadOnce();
       }
     });
@@ -44,20 +53,22 @@ export function initPWAUpdater() {
   applyUpdateFn = registerSW({
     immediate: true,
     onNeedRefresh() {
+      // Fallback if an older waiting worker still emits needRefresh
+      if (activeRegistration && activateWaitingWorker(activeRegistration)) {
+        return;
+      }
       notify(true);
     },
     onRegisteredSW(_swUrl, registration) {
       activeRegistration = registration;
       if (!registration) return;
 
-      // Immediately detect an update that already finished installing while closed
-      if (registration.waiting) {
-        notify(true);
-      }
+      // Immediately activate any waiting worker left over from a previous deploy
+      activateWaitingWorker(registration);
 
-      // Check once shortly after launch, then periodically while open
-      window.setTimeout(checkForUpdate, 1200);
-      window.setInterval(checkForUpdate, 5 * 60 * 1000);
+      // Immediately check network for a fresher sw.js right at boot, then periodically
+      registration.update().catch(() => {});
+      window.setInterval(checkForUpdate, 3 * 60 * 1000);
     },
   });
 
@@ -93,8 +104,8 @@ export async function applyPWAUpdate() {
   }, 1200);
 
   try {
-    if (activeRegistration?.waiting) {
-      activeRegistration.waiting.postMessage({ type: 'SKIP_WAITING' });
+    if (activeRegistration) {
+      activateWaitingWorker(activeRegistration);
     }
     if (applyUpdateFn) {
       await applyUpdateFn(true);

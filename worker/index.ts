@@ -26,6 +26,10 @@ declare const WebSocketPair: {
   new (): CFWebSocketPair;
 };
 
+declare const WebSocketRequestResponsePair: {
+  new (request: string, response: string): unknown;
+};
+
 interface CFResponseInit extends ResponseInit {
   webSocket?: CFWebSocket;
 }
@@ -35,12 +39,14 @@ interface CFDurableObjectStorage {
   put<T = unknown>(key: string, value: T): Promise<void>;
   delete(key: string): Promise<boolean>;
   setAlarm(scheduledTime: number | Date): Promise<void>;
+  deleteAlarm?(): Promise<void>;
 }
 
 interface CFDurableObjectState {
   storage: CFDurableObjectStorage;
   acceptWebSocket(ws: CFWebSocket, tags?: string[]): void;
   getWebSockets(tag?: string): CFWebSocket[];
+  setWebSocketAutoResponse?(pair?: unknown): void;
   blockConcurrencyWhile<T>(fn: () => Promise<T>): Promise<T>;
 }
 
@@ -68,6 +74,7 @@ interface SocketAttachment {
 
 const ROOM_STORAGE_KEY = 'triman_room_v1';
 const ROOM_IDLE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours idle cleanup
+const ALARM_REFRESH_INTERVAL_MS = 30 * 60 * 1000; // Refresh alarm row at most every 30 min
 const MAX_SOCKETS_PER_ROOM = 24;
 
 const SECURITY_HEADERS: Record<string, string> = {
@@ -98,10 +105,19 @@ export class TrimanRoom {
   private ctx: CFDurableObjectState;
   private controller: TrimanRoomController;
   private hydrated = false;
+  private lastAlarmScheduledAt = 0;
 
   constructor(ctx: CFDurableObjectState, _env: Env) {
     this.ctx = ctx;
     this.controller = new TrimanRoomController('ROOM');
+    if (
+      typeof WebSocketRequestResponsePair === 'function' &&
+      typeof this.ctx.setWebSocketAutoResponse === 'function'
+    ) {
+      this.ctx.setWebSocketAutoResponse(
+        new WebSocketRequestResponsePair('{"type":"ping"}', '{"type":"pong"}')
+      );
+    }
   }
 
   private async ensureHydrated(roomCodeHint?: string) {
@@ -133,9 +149,23 @@ export class TrimanRoom {
     this.controller.syncConnectedPlayerIds(connectedIds);
   }
 
-  private async persistAndScheduleCleanup() {
+  private async persistAndScheduleCleanup(forceAlarm = false) {
+    // Delete empty rooms immediately instead of holding SQLite state + alarm for 6 hours
+    if (this.controller.state.players.length === 0) {
+      await this.ctx.storage.delete(ROOM_STORAGE_KEY);
+      if (typeof this.ctx.storage.deleteAlarm === 'function') {
+        await this.ctx.storage.deleteAlarm();
+      }
+      this.lastAlarmScheduledAt = 0;
+      return;
+    }
+
     await this.ctx.storage.put(ROOM_STORAGE_KEY, this.controller.serialize());
-    await this.ctx.storage.setAlarm(Date.now() + ROOM_IDLE_TTL_MS);
+    const now = Date.now();
+    if (forceAlarm || now - this.lastAlarmScheduledAt >= ALARM_REFRESH_INTERVAL_MS) {
+      await this.ctx.storage.setAlarm(now + ROOM_IDLE_TTL_MS);
+      this.lastAlarmScheduledAt = now;
+    }
   }
 
   private broadcastState() {
@@ -167,11 +197,11 @@ export class TrimanRoom {
       return new Response('Invalid room code', { status: 400 });
     }
 
-    await this.ensureHydrated(roomCode);
-
     if (this.ctx.getWebSockets().length >= MAX_SOCKETS_PER_ROOM) {
       return new Response('Room connection limit reached', { status: 429 });
     }
+
+    await this.ensureHydrated(roomCode);
 
     const pair = new WebSocketPair();
     const client = pair[0];
@@ -281,7 +311,7 @@ export class TrimanRoom {
     }
 
     if (result.changed) {
-      await this.persistAndScheduleCleanup();
+      await this.persistAndScheduleCleanup(parsed.type === 'leave');
       this.broadcastState();
     }
   }
@@ -302,15 +332,21 @@ export class TrimanRoom {
     const playerId = att.playerId;
     ws.serializeAttachment({ playerId: null } satisfies SocketAttachment);
 
-    const stillOpenElsewhere = this.ctx.getWebSockets().some((other) => {
-      if (other === ws) return false;
+    let stillOpenElsewhere = false;
+    let remainingActivePlayers = 0;
+    for (const other of this.ctx.getWebSockets()) {
+      if (other === ws) continue;
       const otherAtt = other.deserializeAttachment() as SocketAttachment | null;
-      return otherAtt?.playerId === playerId;
-    });
+      if (!otherAtt?.playerId) continue;
+      remainingActivePlayers += 1;
+      if (otherAtt.playerId === playerId) {
+        stillOpenElsewhere = true;
+      }
+    }
 
     if (!stillOpenElsewhere) {
       this.controller.handleDisconnect(playerId);
-      await this.persistAndScheduleCleanup();
+      await this.persistAndScheduleCleanup(remainingActivePlayers === 0);
       this.broadcastState();
     }
   }
@@ -320,8 +356,11 @@ export class TrimanRoom {
     if (this.ctx.getWebSockets().length === 0) {
       await this.ctx.storage.delete(ROOM_STORAGE_KEY);
       this.hydrated = false;
+      this.lastAlarmScheduledAt = 0;
     } else {
-      await this.ctx.storage.setAlarm(Date.now() + ROOM_IDLE_TTL_MS);
+      const now = Date.now();
+      await this.ctx.storage.setAlarm(now + ROOM_IDLE_TTL_MS);
+      this.lastAlarmScheduledAt = now;
     }
   }
 }
@@ -344,6 +383,23 @@ export default {
     // Real-time WebSocket rooms routed to SQLite Durable Object
     const wsMatch = url.pathname.match(/^\/api\/rooms\/([A-Za-z0-9]{4,8})\/ws$/);
     if (wsMatch) {
+      const upgradeHeader = request.headers.get('Upgrade');
+      if (!upgradeHeader || upgradeHeader.toLowerCase() !== 'websocket') {
+        return new Response('WebSocket upgrade required', { status: 426 });
+      }
+
+      const originHeader = request.headers.get('Origin');
+      if (!originHeader) {
+        return new Response('Origine requise', { status: 403 });
+      }
+      try {
+        if (new URL(originHeader).origin !== url.origin) {
+          return new Response('Origine non autorisée', { status: 403 });
+        }
+      } catch {
+        return new Response('Origine invalide', { status: 403 });
+      }
+
       const code = normalizeRoomCode(wsMatch[1]);
       if (!isValidRoomCode(code)) {
         return new Response('Code de salon invalide', { status: 400 });
@@ -361,7 +417,7 @@ export default {
       headers.set(key, value);
     }
 
-    if (NO_CACHE_PATHS.has(url.pathname)) {
+    if (NO_CACHE_PATHS.has(url.pathname) || url.pathname.startsWith('/workbox-')) {
       headers.set('Cache-Control', 'no-cache, no-store, must-revalidate');
     } else if (url.pathname === '/manifest.webmanifest') {
       headers.set('Cache-Control', 'no-cache, must-revalidate');

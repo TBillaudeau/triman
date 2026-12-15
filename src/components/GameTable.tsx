@@ -25,8 +25,8 @@ export const preloadDiceTray = () => {
 
 const DiceTrayFallback: React.FC<{ compact?: boolean }> = ({ compact = false }) => (
   <div
-    className={`w-full flex-1 shrink-0 rounded-2xl bg-[#05160E] ring-1 ring-[#B5882C]/22 shadow-[0_18px_46px_rgba(0,0,0,0.48)] ${
-      compact ? 'min-h-[180px] sm:min-h-[240px]' : 'min-h-[220px] sm:min-h-[340px]'
+    className={`w-full flex-1 min-h-0 rounded-2xl bg-[#06130E] ring-1 ring-[#B5882C]/22 shadow-[0_18px_46px_rgba(0,0,0,0.48)] ${
+      compact ? 'min-h-[140px] sm:min-h-[220px]' : 'min-h-[160px] sm:min-h-[260px]'
     }`}
   />
 );
@@ -48,6 +48,7 @@ interface GameTableProps {
   hiddenOnMobile?: boolean;
   soundEnabled?: boolean;
   canRoll?: boolean;
+  canShowTapHint?: boolean;
   canResolvePending?: boolean;
   pendingResolverOwnerName?: string | null;
   isYouTurn?: boolean;
@@ -74,6 +75,7 @@ export const GameTable: React.FC<GameTableProps> = ({
   hiddenOnMobile = false,
   soundEnabled = true,
   canRoll = true,
+  canShowTapHint = true,
   canResolvePending = true,
   pendingResolverOwnerName = null,
   isYouTurn = false,
@@ -94,17 +96,23 @@ export const GameTable: React.FC<GameTableProps> = ({
 
   // Trigger a short casino visual burst when a big roll lands
   useEffect(() => {
-    if (isRolling || round === 0) return;
+    if (isRolling) return;
+    if (round === 0 && !lastPickEffect && !lastEvaluation) return;
 
     let tone: ImpactTone = null;
     if (phase === 'PICK_TRIMAN') {
-      if (lastPickEffect?.type === 'triman_free') {
+      if (lastPickEffect?.type === 'out_of_turn') {
+        tone = 'chug';
+      } else if (lastPickEffect?.type === 'triman_free') {
         tone = 'gold';
       }
     } else if (lastEvaluation) {
       if (
         lastEvaluation.effects.some(
-          (e) => e.type === 'triman_chug' || e.type === 'roller_chug'
+          (e) =>
+            e.type === 'triman_chug' ||
+            e.type === 'roller_chug' ||
+            e.type === 'out_of_turn'
         )
       ) {
         tone = 'chug';
@@ -161,9 +169,14 @@ export const GameTable: React.FC<GameTableProps> = ({
   const renderVerdictContent = (compact = false) => {
     if (phase === 'PICK_TRIMAN') {
       if (lastPickEffect) {
+        const isPenalty = lastPickEffect.type === 'out_of_turn';
         return (
           <div className="space-y-0.5">
-            <p className={`font-display font-bold text-[#F3EFE4] ${compact ? 'text-sm' : 'text-base sm:text-lg'}`}>
+            <p
+              className={`font-display font-bold ${
+                isPenalty ? 'text-[#F87171]' : 'text-[#F3EFE4]'
+              } ${compact ? 'text-sm' : 'text-base sm:text-lg'}`}
+            >
               {lastPickEffect.title}
             </p>
             <p className="text-xs text-[#9AB5A6]">
@@ -187,6 +200,7 @@ export const GameTable: React.FC<GameTableProps> = ({
     }
 
     if (lastEvaluation) {
+      const isOutOfTurn = lastEvaluation.effects.some((e) => e.type === 'out_of_turn');
       return (
         <div className="space-y-1">
           <ul className="space-y-0.5">
@@ -196,7 +210,9 @@ export const GameTable: React.FC<GameTableProps> = ({
                   className={`font-display font-bold leading-snug ${
                     compact ? 'text-sm sm:text-base' : 'text-base sm:text-lg'
                   } ${
-                    effect.type === 'triman_chug' || effect.type === 'roller_chug'
+                    effect.type === 'triman_chug' ||
+                    effect.type === 'roller_chug' ||
+                    effect.type === 'out_of_turn'
                       ? 'text-[#F87171]'
                       : effect.type === 'triman_drink' || effect.type === 'triman_free'
                       ? 'text-[#B5882C]'
@@ -213,7 +229,9 @@ export const GameTable: React.FC<GameTableProps> = ({
             ))}
           </ul>
           <p className="text-xs text-[#9AB5A6]">
-            {lastEvaluation.keepsDice
+            {isOutOfTurn
+              ? `Toujours au tour de ${currentPlayer.name}`
+              : lastEvaluation.keepsDice
               ? `${currentPlayer.name} rejoue`
               : `Au tour de ${currentPlayer.name}`}
           </p>
@@ -233,7 +251,7 @@ export const GameTable: React.FC<GameTableProps> = ({
     );
   };
 
-  const verdictKey = `${phase}-${round}-${lastEvaluation?.dice.join('') ?? lastPickEffect?.id ?? 'init'}`;
+  const verdictKey = `${phase}-${round}-${lastEvaluation?.effects[0]?.id ?? lastPickEffect?.id ?? 'init'}`;
 
   const renderPendingResolvers = () => {
     if (!hasPendingChoice || typeof document === 'undefined') return null;
@@ -423,6 +441,7 @@ export const GameTable: React.FC<GameTableProps> = ({
             turnKey={`${phase}-${round}-${currentPlayerIndex}`}
             isRolling={isRolling}
             canRoll={canRoll}
+            allowTapHint={canShowTapHint}
             compact
             faceToFace
             paused={hiddenOnMobile}
@@ -477,6 +496,7 @@ export const GameTable: React.FC<GameTableProps> = ({
           turnKey={`${phase}-${round}-${currentPlayerIndex}`}
           isRolling={isRolling}
           canRoll={canRoll}
+          allowTapHint={canShowTapHint}
           paused={hiddenOnMobile}
           impactTone={impact.tone}
           impactKey={impact.key}

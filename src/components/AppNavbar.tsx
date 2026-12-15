@@ -108,7 +108,7 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
   return (
     <nav
       aria-label="Navigation principale"
-      className="fixed bottom-0 inset-x-0 z-40 lg:hidden nav-bottom-bar border-t border-white/[0.09] pb-safe px-safe"
+      className="relative shrink-0 w-full z-40 lg:hidden nav-bottom-bar border-t border-white/[0.09] pb-safe px-safe"
     >
       <div className="mx-auto grid h-[54px] max-w-lg grid-cols-4 items-stretch">
         {MOBILE_TABS.map(({ id, label, icon: Icon }) => {

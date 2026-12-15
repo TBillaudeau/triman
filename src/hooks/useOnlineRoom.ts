@@ -20,6 +20,8 @@ import {
 const TOKEN_STORAGE_KEY = 'triman_online_token_v1';
 const SESSION_STORAGE_KEY = 'triman_online_session_v1';
 const ROLL_ANIMATION_MS = 890;
+const HEARTBEAT_INTERVAL_MS = 25000;
+const PONG_TIMEOUT_MS = 5500;
 
 export type OnlineConnectionStatus =
   | 'idle'
@@ -34,9 +36,23 @@ interface SavedOnlineSession {
 
 function getOrCreateClientToken(): string {
   try {
-    const existing = window.sessionStorage.getItem(TOKEN_STORAGE_KEY);
-    if (existing && /^[a-zA-Z0-9_-]{8,80}$/.test(existing)) {
-      return existing;
+    const persistent = window.localStorage.getItem(TOKEN_STORAGE_KEY);
+    if (persistent && /^[a-zA-Z0-9_-]{8,80}$/.test(persistent)) {
+      return persistent;
+    }
+  } catch {
+    // ignore storage restriction
+  }
+
+  try {
+    const legacy = window.sessionStorage.getItem(TOKEN_STORAGE_KEY);
+    if (legacy && /^[a-zA-Z0-9_-]{8,80}$/.test(legacy)) {
+      try {
+        window.localStorage.setItem(TOKEN_STORAGE_KEY, legacy);
+      } catch {
+        // ignore
+      }
+      return legacy;
     }
   } catch {
     // ignore storage restriction
@@ -58,9 +74,13 @@ function getOrCreateClientToken(): string {
   }
 
   try {
-    window.sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
+    window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
   } catch {
-    // ignore
+    try {
+      window.sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
+    } catch {
+      // ignore
+    }
   }
   return token;
 }
@@ -116,7 +136,9 @@ function buildWebSocketUrl(roomCode: string): string {
 
 function playRevealFeedback(state: OnlineRoomState, soundEnabled: boolean) {
   if (state.phase === 'PICK_TRIMAN') {
-    if (state.lastPickEffect?.type === 'triman_free') {
+    if (state.lastPickEffect?.type === 'out_of_turn') {
+      playChugChime(soundEnabled);
+    } else if (state.lastPickEffect?.type === 'triman_free') {
       playTrimanChime(soundEnabled);
     } else {
       playPassTurnSound(soundEnabled);
@@ -134,7 +156,7 @@ function playRevealFeedback(state: OnlineRoomState, soundEnabled: boolean) {
   }
 
   const hasChug = evaluation.effects.some(
-    (e) => e.type === 'triman_chug' || e.type === 'roller_chug'
+    (e) => e.type === 'triman_chug' || e.type === 'roller_chug' || e.type === 'out_of_turn'
   );
   const hasTriman = evaluation.effects.some(
     (e) => e.type === 'triman_drink' || e.type === 'triman_free'
@@ -176,10 +198,18 @@ export function useOnlineRoom(soundEnabled: boolean) {
   const reconnectAttemptRef = useRef(0);
   const reconnectTimerRef = useRef<number | null>(null);
   const pingTimerRef = useRef<number | null>(null);
+  const pongTimerRef = useRef<number | null>(null);
   const rollTimerRef = useRef<number | null>(null);
   const isRollingRef = useRef(false);
   const latestStateRef = useRef<OnlineRoomState | null>(null);
   const lastSeenRollSeqRef = useRef<number | null>(null);
+
+  const clearPongTimer = useCallback(() => {
+    if (pongTimerRef.current !== null) {
+      window.clearTimeout(pongTimerRef.current);
+      pongTimerRef.current = null;
+    }
+  }, []);
 
   const clearTimers = useCallback(() => {
     if (reconnectTimerRef.current !== null) {
@@ -190,11 +220,12 @@ export function useOnlineRoom(soundEnabled: boolean) {
       window.clearInterval(pingTimerRef.current);
       pingTimerRef.current = null;
     }
+    clearPongTimer();
     if (rollTimerRef.current !== null) {
       window.clearTimeout(rollTimerRef.current);
       rollTimerRef.current = null;
     }
-  }, []);
+  }, [clearPongTimer]);
 
   const sendRaw = useCallback((msg: ClientMessage): boolean => {
     const ws = wsRef.current;
@@ -271,6 +302,7 @@ export function useOnlineRoom(soundEnabled: boolean) {
         window.clearInterval(pingTimerRef.current);
         pingTimerRef.current = null;
       }
+      clearPongTimer();
       if (reconnectTimerRef.current !== null) {
         window.clearTimeout(reconnectTimerRef.current);
         reconnectTimerRef.current = null;
@@ -293,9 +325,35 @@ export function useOnlineRoom(soundEnabled: boolean) {
 
       wsRef.current = ws;
 
+      const sendPingWithDeadline = (timeoutMs = PONG_TIMEOUT_MS) => {
+        if (wsRef.current !== ws || ws.readyState !== WebSocket.OPEN) return;
+        clearPongTimer();
+        try {
+          ws.send(JSON.stringify({ type: 'ping' } satisfies ClientMessage));
+        } catch {
+          try {
+            ws.close(4000, 'Ping failed');
+          } catch {
+            // ignore
+          }
+          return;
+        }
+        pongTimerRef.current = window.setTimeout(() => {
+          pongTimerRef.current = null;
+          if (wsRef.current === ws) {
+            try {
+              ws.close(4000, 'Pong timeout');
+            } catch {
+              // ignore
+            }
+          }
+        }, timeoutMs);
+      };
+
       ws.addEventListener('open', () => {
         if (wsRef.current !== ws) return;
         reconnectAttemptRef.current = 0;
+        clearPongTimer();
         const token = getOrCreateClientToken();
         try {
           ws.send(
@@ -310,18 +368,14 @@ export function useOnlineRoom(soundEnabled: boolean) {
         }
 
         pingTimerRef.current = window.setInterval(() => {
-          if (ws.readyState === WebSocket.OPEN) {
-            try {
-              ws.send(JSON.stringify({ type: 'ping' } satisfies ClientMessage));
-            } catch {
-              // ignore
-            }
-          }
-        }, 25000);
+          if (document.visibilityState === 'hidden') return;
+          sendPingWithDeadline(PONG_TIMEOUT_MS);
+        }, HEARTBEAT_INTERVAL_MS);
       });
 
       ws.addEventListener('message', (event) => {
         if (wsRef.current !== ws || typeof event.data !== 'string') return;
+        clearPongTimer();
         let msg: ServerMessage;
         try {
           msg = JSON.parse(event.data) as ServerMessage;
@@ -377,6 +431,7 @@ export function useOnlineRoom(soundEnabled: boolean) {
           window.clearInterval(pingTimerRef.current);
           pingTimerRef.current = null;
         }
+        clearPongTimer();
 
         if (intentionalCloseRef.current || !activeSessionRef.current) {
           return;
@@ -405,13 +460,79 @@ export function useOnlineRoom(soundEnabled: boolean) {
         }, delay);
       });
     },
-    [handleIncomingState]
+    [handleIncomingState, clearPongTimer]
   );
+
+  // Probe live socket or reconnect immediately on iOS wake-up / network restore
+  useEffect(() => {
+    const probeOrReconnect = () => {
+      const session = activeSessionRef.current;
+      if (!session || intentionalCloseRef.current) return;
+
+      const ws = wsRef.current;
+      if (!ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) {
+        if (reconnectTimerRef.current !== null) {
+          window.clearTimeout(reconnectTimerRef.current);
+          reconnectTimerRef.current = null;
+        }
+        reconnectAttemptRef.current = 0;
+        openConnection(session, true);
+        return;
+      }
+
+      if (ws.readyState === WebSocket.OPEN) {
+        clearPongTimer();
+        try {
+          ws.send(JSON.stringify({ type: 'ping' } satisfies ClientMessage));
+          pongTimerRef.current = window.setTimeout(() => {
+            pongTimerRef.current = null;
+            if (wsRef.current === ws) {
+              try {
+                ws.close(4000, 'Resume pong timeout');
+              } catch {
+                // ignore
+              }
+            }
+          }, 4000);
+        } catch {
+          try {
+            ws.close(4000, 'Resume ping failed');
+          } catch {
+            // ignore
+          }
+        }
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        probeOrReconnect();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('online', probeOrReconnect);
+    window.addEventListener('pageshow', probeOrReconnect);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('online', probeOrReconnect);
+      window.removeEventListener('pageshow', probeOrReconnect);
+    };
+  }, [openConnection, clearPongTimer]);
 
   // Auto-rejoin if user reloaded the page while in an active online room
   useEffect(() => {
+    let urlRoomCode = '';
+    try {
+      const raw = new URLSearchParams(window.location.search).get('room') ?? '';
+      const clean = normalizeRoomCode(raw);
+      if (isValidRoomCode(clean)) urlRoomCode = clean;
+    } catch {
+      urlRoomCode = '';
+    }
+
     const saved = loadSavedSession();
-    if (saved) {
+    if (saved && (!urlRoomCode || saved.code === urlRoomCode)) {
       openConnection(saved, false);
     }
     return () => {

@@ -36,6 +36,7 @@ export type EffectType =
   | 'roller'
   | 'nose'
   | 'double'
+  | 'out_of_turn'
   | 'nothing';
 
 export interface RollEffect {

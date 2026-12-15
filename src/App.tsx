@@ -49,14 +49,27 @@ import {
 } from './components/PWAControls';
 import { useWakeLock } from './hooks/useWakeLock';
 import { useOnlineRoom } from './hooks/useOnlineRoom';
+import { isValidRoomCode, normalizeRoomCode } from './game/roomProtocol';
 
 type MobileTab = MobileNavTab;
 type DesktopSideTab = 'players' | 'rules' | 'stats';
 
+function hasRoomInviteInUrl(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const raw = new URLSearchParams(window.location.search).get('room') ?? '';
+    return isValidRoomCode(normalizeRoomCode(raw));
+  } catch {
+    return false;
+  }
+}
+
 export default function App() {
   const initial = useRef(loadPersistedState());
 
-  const [phase, setPhase] = useState<GamePhase>(initial.current?.phase ?? 'SETUP');
+  const [phase, setPhase] = useState<GamePhase>(() =>
+    hasRoomInviteInUrl() ? 'SETUP' : initial.current?.phase ?? 'SETUP'
+  );
   const [players, setPlayers] = useState<Player[]>(
     initial.current?.players ?? DEFAULT_PLAYER_NAMES.map((n) => createPlayer(n))
   );
@@ -150,6 +163,15 @@ export default function App() {
     }
     prevOnlinePhaseRef.current = nextPhase;
   }, [onlineState?.phase]);
+
+  // Clear residual iOS Safari keyboard scroll offset when entering the full-viewport game shell
+  useEffect(() => {
+    if (!isOnlineGame && phase === 'SETUP') return;
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    window.scrollTo(0, 0);
+  }, [phase, isOnlineGame]);
 
   const safeIndex = Math.min(currentPlayerIndex, Math.max(0, players.length - 1));
   const currentPlayer = players[safeIndex];
@@ -351,7 +373,7 @@ export default function App() {
     isOnlineGame && onlineActivePlayer && onlineActivePlayer.id === online.youId
   );
   const canRollNow = isOnlineGame
-    ? isOnlineYouTurn && !online.isRolling && online.status === 'connected'
+    ? !online.isRolling && online.status === 'connected'
     : phase !== 'SETUP' && !isRolling;
 
   const handleActiveRoll = useCallback(() => {
@@ -618,7 +640,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-dvh lg:h-dvh text-[#F3EFE4] flex flex-col">
+    <div className="fixed inset-0 bg-[#040F0A] text-[#F3EFE4] flex flex-col overflow-hidden">
       <OfflineIndicator />
       <PWAUpdateToast />
       <MobilePWAInstallPopup hasBottomNav />
@@ -702,14 +724,24 @@ export default function App() {
       />
 
       {/* Main Content */}
-      <main className="mx-auto w-full max-w-6xl flex-1 min-h-0 flex flex-col pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] pt-2.5 pb-[calc(4.5rem+env(safe-area-inset-bottom,0px))] sm:pl-[max(1.5rem,env(safe-area-inset-left,0px))] sm:pr-[max(1.5rem,env(safe-area-inset-right,0px))] sm:pt-3.5 lg:py-5 lg:pb-6">
+      <main
+        className={`mx-auto w-full max-w-6xl flex-1 min-h-0 flex flex-col pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] pt-2.5 pb-3 sm:pl-[max(1.5rem,env(safe-area-inset-left,0px))] sm:pr-[max(1.5rem,env(safe-area-inset-right,0px))] sm:pt-3.5 sm:pb-4 lg:py-5 lg:pb-6 lg:overflow-hidden ${
+          mobileTab === 'table'
+            ? 'overflow-hidden'
+            : 'overflow-y-auto overscroll-y-contain'
+        }`}
+      >
         {isOnlineGame && online.status === 'reconnecting' && (
           <div className="mb-2 shrink-0 rounded-xl bg-[#B5882C]/14 px-3.5 py-2 text-center text-xs font-medium text-[#B5882C] ring-1 ring-[#B5882C]/30">
             Reconnexion au salon en cours...
           </div>
         )}
 
-        <div className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-12 lg:gap-6">
+        <div
+          className={`flex flex-col lg:flex-1 lg:min-h-0 lg:grid lg:grid-cols-12 lg:gap-6 ${
+            mobileTab === 'table' ? 'flex-1 min-h-0' : 'shrink-0'
+          }`}
+        >
           {/* Dominant Game Table Column */}
           <div
             className={`lg:col-span-7 flex-1 min-h-0 flex-col ${
@@ -733,6 +765,7 @@ export default function App() {
               hiddenOnMobile={mobileTab !== 'table'}
               soundEnabled={houseRules.soundEnabled}
               canRoll={canRollNow}
+              canShowTapHint={!isOnlineGame || isOnlineYouTurn}
               canResolvePending={canResolvePending}
               pendingResolverOwnerName={pendingResolverOwnerName}
               isYouTurn={isOnlineYouTurn}
@@ -755,7 +788,7 @@ export default function App() {
 
           {/* Right Panel (Desktop) / Tab Views (Mobile) */}
           <aside
-            className={`lg:col-span-5 lg:max-h-full lg:overflow-y-auto rounded-2xl glass-surface ring-1 ring-[#B5882C]/16 p-4 sm:p-5 ${
+            className={`lg:col-span-5 lg:max-h-full lg:overflow-y-auto rounded-2xl glass-surface ring-1 ring-[#B5882C]/16 p-4 sm:p-5 shrink-0 ${
               mobileTab === 'table' ? 'hidden lg:block' : 'block animate-verdict-enter'
             }`}
           >
