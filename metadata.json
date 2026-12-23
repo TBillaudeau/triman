@@ -1,0 +1,6 @@
+{
+  "name": "Triman — Jeu de Dés",
+  "description": "Jeu de dés Triman en PWA : dés 3D, mode local hors-ligne et multijoueur en ligne sur mobile et ordinateur.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
